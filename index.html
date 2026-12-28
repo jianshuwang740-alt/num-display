@@ -18,6 +18,9 @@
       --lum: 1;
       --boost-contrast: 1;
       --boost-sat: 1;
+      --aura-boost: 0.085;
+      --aura-mid: 0.032;
+      --main-glow: none;
       --refl-alpha: 0.42;
       --kern: 19px;
       --group-extra: 48px;
@@ -100,8 +103,8 @@
       transform: translate3d(-50%, -50%, 0);
       border-radius: 50%;
       background: radial-gradient(ellipse at center,
-        rgba(198, 216, 246, 0.085) 0%,
-        rgba(162, 184, 222, 0.032) 42%,
+        rgba(220, 232, 252, var(--aura-boost)) 0%,
+        rgba(178, 198, 232, var(--aura-mid)) 42%,
         rgba(0, 0, 0, 0) 74%);
       pointer-events: none;
       opacity: 1;
@@ -139,6 +142,12 @@
       transition:
         transform 0.52s var(--ease-apple),
         filter 0.36s var(--ease-apple);
+    }
+
+    .digits-main {
+      filter: var(--main-glow);
+      -webkit-filter: var(--main-glow);
+      transition: filter 0.24s var(--ease-apple);
     }
 
     /* Main glyph row (EXACT sprite geometry — ZERO WebView font variance!) */
@@ -904,14 +913,14 @@
       <span class="m-label" style="padding-top:2px;">亮度</span>
       <div class="b-wrap">
         <div class="b-slider-row">
-          <input class="b-range" type="range" id="brightRange" min="20" max="420" step="1" value="100" aria-label="亮度滑块" />
+          <input class="b-range" type="range" id="brightRange" min="0" max="100" step="1" value="45" aria-label="亮度滑块" />
           <span class="b-val" id="brightVal">100%</span>
         </div>
         <div class="b-quick">
-          <button class="b-chip" type="button" data-b="35">柔暗</button>
-          <button class="b-chip active" type="button" data-b="100">标准</button>
-          <button class="b-chip" type="button" data-b="260">高亮</button>
-          <button class="b-chip" type="button" data-b="420">极亮</button>
+          <button class="b-chip" type="button" data-b="10">柔暗</button>
+          <button class="b-chip active" type="button" data-b="45">标准</button>
+          <button class="b-chip" type="button" data-b="75">高亮</button>
+          <button class="b-chip" type="button" data-b="100">极亮</button>
         </div>
       </div>
     </div>
@@ -1288,46 +1297,79 @@
         fitHero();
       }
 
+      function sliderToBrightness(pos) {
+        pos = Math.max(0, Math.min(100, pos));
+        if (pos <= 45) return Math.round(20 + (pos / 45) * 80);       // 0..45 => 20..100
+        return Math.round(100 + ((pos - 45) / 55) * 320);              // 45..100 => 100..420
+      }
+
+      function brightnessToSlider(val) {
+        val = Math.max(20, Math.min(420, val));
+        if (val <= 100) return ((val - 20) / 80) * 45;
+        return 45 + ((val - 100) / 320) * 55;
+      }
+
       function applyBrightness(val, toastOn) {
         state.brightness = Math.max(20, Math.min(420, Math.round(val)));
         var isBoost = state.brightness > 100;
-        document.body.classList.toggle('is-boost', state.brightness >= 200);
+        document.body.classList.toggle('is-boost', state.brightness >= 180);
 
         var root = document.documentElement.style;
-        var lum, con, sat;
+        var lum, con, sat, auraB, auraM, glow;
         if (!isBoost) {
           lum = state.brightness / 100;
           con = 1.00;
           sat = 1.00;
+          auraB = 0.085 * Math.min(1, lum + 0.12);
+          auraM = 0.032 * Math.min(1, lum + 0.12);
+          glow = 'none';
         } else {
-          // Smooth high-luminance curve up to brightness(4.20) contrast(1.48) saturate(0.06)
-          // Pure #000000 stays strictly #000000 OLED black!
-          var u = (state.brightness - 100) / 320;
-          lum = 1.00 + u * 3.20;
-          con = 1.00 + u * 0.48;
-          sat = Math.max(0.06, 1.00 - u * 0.94);
+          // Perceptual super-bright OLED curve:
+          // Pushing pixels above 255 clips to white, so after 150% we ALSO expand pure-white
+          // luminous energy via multi-stage drop-shadows + brighter aura (background stays #000000!)
+          var u = (state.brightness - 100) / 320;      // 0..1
+          var e = Math.pow(u, 1.15);                   // progressive punch all the way to 100%
+          lum = 1.00 + u * 4.20;                       // up to 5.20x
+          con = 1.00 + u * 0.62;                       // up to 1.62x
+          sat = Math.max(0.04, 1.00 - u * 0.96);       // pure blinding white
+          auraB = 0.085 + e * 0.34;                    // radiant OLED halo behind digits
+          auraM = 0.032 + e * 0.18;
+
+          var r1 = (4 + e * 14).toFixed(1);
+          var a1 = Math.min(0.98, 0.20 + e * 0.78).toFixed(2);
+          var r2 = (12 + e * 30).toFixed(1);
+          var a2 = Math.min(0.88, 0.12 + e * 0.76).toFixed(2);
+          var r3 = (26 + e * 52).toFixed(1);
+          var a3 = Math.min(0.68, 0.04 + e * 0.64).toFixed(2);
+          glow =
+            'drop-shadow(0 0 ' + r1 + 'px rgba(255,255,255,' + a1 + ')) ' +
+            'drop-shadow(0 0 ' + r2 + 'px rgba(242,248,255,' + a2 + ')) ' +
+            'drop-shadow(0 0 ' + r3 + 'px rgba(220,236,255,' + a3 + '))';
         }
         root.setProperty('--lum', lum.toFixed(2));
         root.setProperty('--boost-contrast', con.toFixed(2));
         root.setProperty('--boost-sat', sat.toFixed(2));
+        root.setProperty('--aura-boost', auraB.toFixed(3));
+        root.setProperty('--aura-mid', auraM.toFixed(3));
+        root.setProperty('--main-glow', glow);
 
-        var pct = ((state.brightness - 20) / 400) * 100;
+        var pos = brightnessToSlider(state.brightness);
         if (brightRange) {
-          brightRange.value = String(state.brightness);
-          brightRange.style.setProperty('--b-pct', pct.toFixed(1) + '%');
+          brightRange.value = String(Math.round(pos));
+          brightRange.style.setProperty('--b-pct', pos.toFixed(1) + '%');
         }
         if (brightVal) {
-          brightVal.textContent = state.brightness >= 415 ? '极亮' : (state.brightness + '%');
+          brightVal.textContent = state.brightness >= 405 ? '极亮' : (state.brightness + '%');
         }
 
         brightBtns.forEach(function (b) {
-          var target = parseInt(b.getAttribute('data-b'), 10);
-          var matched = Math.abs(target - state.brightness) <= 18;
+          var targetPos = parseInt(b.getAttribute('data-b'), 10);
+          var matched = Math.abs(targetPos - pos) <= 8;
           b.classList.toggle('active', matched);
         });
 
         saveState();
-        if (toastOn) showToast(state.brightness >= 415 ? '极亮模式' : ('亮度 ' + state.brightness + '%'));
+        if (toastOn) showToast(state.brightness >= 405 ? '极亮模式' : ('亮度 ' + state.brightness + '%'));
       }
 
       function updateDots() {
@@ -1441,12 +1483,12 @@
       brightBtns.forEach(function (b) {
         b.addEventListener('click', function () {
           haptic(5);
-          applyBrightness(parseInt(b.getAttribute('data-b'), 10), true);
+          applyBrightness(sliderToBrightness(parseInt(b.getAttribute('data-b'), 10)), true);
         });
       });
       if (brightRange) {
         brightRange.addEventListener('input', function () {
-          applyBrightness(parseInt(brightRange.value, 10), false);
+          applyBrightness(sliderToBrightness(parseInt(brightRange.value, 10)), false);
         });
       }
 
@@ -1544,7 +1586,8 @@
         if (!vActive && Math.abs(dy) > 14) vActive = true;
         if (vActive) {
           var vp = getViewport();
-          applyBrightness(startB + (-dy / Math.max(260, vp.h * 0.55)) * 360, true);
+          var startPos = brightnessToSlider(startB);
+          applyBrightness(sliderToBrightness(startPos + (-dy / Math.max(240, vp.h * 0.50)) * 90), true);
         }
       }, { passive: true });
       stage.addEventListener('touchend', function () { vActive = false; }, { passive: true });
