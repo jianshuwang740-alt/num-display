@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>黑底白字显示</title>
+  <style>
+    :root {
+      --ease-apple: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-spring: cubic-bezier(0.28, 1.24, 0.42, 1);
+      --ease-exit: cubic-bezier(0.38, 0, 0.72, 0.14);
+      --font-display: "Bahnschrift", "DIN Condensed", "DIN Alternate", "OPPO Sans", "SF Pro Display", "MiSans", "Roboto", "Helvetica Neue", Arial, sans-serif;
+      --lum: 1;
+      --boost-contrast: 1;
+      --glow-alpha: 0.24;
+      --refl-alpha: 0.24;
+      --group-gap: 0.26em;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      color: #ffffff;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "OPPO Sans", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    }
+
+    /* Disable transitions on initial paint so launch is razor-sharp with zero boot spin */
+    body:not(.ready) .canvas-wrap,
+    body:not(.ready) .hero,
+    body:not(.ready) .d,
+    body:not(.ready) .dock,
+    body:not(.ready) .menu-pop,
+    body:not(.ready) .menu-mask,
+    body:not(.ready) .sheet,
+    body:not(.ready) .sheet-mask,
+    body:not(.ready) .mirror-stage {
+      transition: none !important;
+    }
+
+    /* Shown ONLY if JS is disabled (e.g., opening local .html directly in WeChat static previewer) */
+    .nojs-banner {
+      position: fixed;
+      inset: 0;
+      z-index: 999999;
+      background: #000000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 36px;
+      text-align: center;
+      gap: 14px;
+    }
+    html.js-on .nojs-banner { display: none; }
+    .nojs-title { font-size: 19px; font-weight: 600; color: #fff; }
+    .nojs-desc { font-size: 14px; line-height: 1.7; color: rgba(255,255,255,0.68); max-width: 310px; }
+
+    /* Pure OLED black stage */
+    .stage {
+      position: fixed;
+      inset: 0;
+      background: #000000;
+      overflow: hidden;
+      z-index: 1;
+      container-type: size;
+    }
+
+    .aura {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 92vw;
+      height: 48vh;
+      transform: translate3d(-50%, -50%, 0);
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center,
+        rgba(205, 222, 248, 0.11) 0%,
+        rgba(170, 190, 224, 0.04) 40%,
+        rgba(0, 0, 0, 0) 74%);
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.45s var(--ease-apple);
+    }
+
+    body.style-pure .aura,
+    body.is-empty .aura { opacity: 0; }
+    body.sheet-open .aura { opacity: 0.4; }
+
+    /* GPU-composited oriented canvas */
+    .canvas-wrap {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate3d(-50%, -50%, 0) rotate(0deg);
+      transform-origin: center center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+      transition: transform 0.56s var(--ease-apple);
+      pointer-events: none;
+    }
+
+    .hero {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+      will-change: transform, filter, opacity;
+      filter: brightness(var(--lum)) contrast(var(--boost-contrast));
+      -webkit-filter: brightness(var(--lum)) contrast(var(--boost-contrast));
+      transition:
+        transform 0.48s var(--ease-apple),
+        filter 0.38s var(--ease-apple),
+        opacity 0.32s var(--ease-apple);
+    }
+
+    .digits-row {
+      position: relative;
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-variant-numeric: lining-nums tabular-nums;
+      line-height: 0.90;
+      white-space: nowrap;
+      letter-spacing: 0.03em;
+      font-stretch: 86%;
+      color: #ffffff;
+    }
+
+    .d {
+      display: inline-block;
+      position: relative;
+      will-change: transform, opacity, filter;
+      transform-origin: center 75%;
+      margin-left: 0;
+      transition:
+        margin-left 0.40s var(--ease-apple),
+        transform 0.42s var(--ease-apple),
+        opacity 0.30s var(--ease-apple),
+        filter 0.36s var(--ease-apple);
+    }
+
+    .d.gap { margin-left: var(--group-gap); }
+    body.compact .d.gap { margin-left: 0; }
+
+    .d.enter {
+      opacity: 0;
+      transform: translate3d(0, 26%, 0) scale(0.80);
+      filter: blur(7px);
+      -webkit-filter: blur(7px);
+    }
+
+    .d.exit {
+      opacity: 0;
+      transform: translate3d(0, -18%, 0) scale(0.76);
+      filter: blur(6px);
+      -webkit-filter: blur(6px);
+      transition-duration: 0.22s;
+    }
+
+    /* Clean empty-state prompt (clickable when no number entered yet) */
+    .empty-prompt {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate3d(-50%, -50%, 0);
+      z-index: 10;
+      appearance: none;
+      -webkit-appearance: none;
+      border: 1px dashed rgba(255, 255, 255, 0.20);
+      background: rgba(255, 255, 255, 0.03);
+      color: rgba(255, 255, 255, 0.44);
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      padding: 18px 34px;
+      border-radius: 999px;
+      cursor: pointer;
+      touch-action: manipulation;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.30s var(--ease-apple),
+        transform 0.38s var(--ease-spring),
+        visibility 0s linear 0.30s;
+    }
+
+    body.is-empty:not(.sheet-open) .empty-prompt {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        opacity 0.32s var(--ease-apple),
+        transform 0.40s var(--ease-spring),
+        visibility 0s linear 0s;
+    }
+
+    .empty-prompt:active {
+      transform: translate3d(-50%, -50%, 0) scale(0.94);
+    }
+
+    /* ---------- Style 1: 曜石铂金 ---------- */
+    body.style-platinum .digits-main .d {
+      color: transparent;
+      background-image: linear-gradient(180deg,
+        #ffffff 0%,
+        #f7f9fe 32%,
+        #e4eaf4 60%,
+        #c5cee0 88%,
+        #b6c0d4 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+
+    body.style-platinum .digits-main {
+      filter:
+        drop-shadow(0 0 10px rgba(235, 243, 255, var(--glow-alpha)))
+        drop-shadow(0 0 34px rgba(188, 206, 238, calc(var(--glow-alpha) * 0.72)));
+      -webkit-filter:
+        drop-shadow(0 0 10px rgba(235, 243, 255, var(--glow-alpha)))
+        drop-shadow(0 0 34px rgba(188, 206, 238, calc(var(--glow-alpha) * 0.72)));
+      transition: filter 0.36s var(--ease-apple);
+    }
+
+    /* ---------- Style 2: 纯白极简 ---------- */
+    body.style-pure .digits-main .d {
+      color: #ffffff;
+      background: none;
+      -webkit-background-clip: border-box;
+      background-clip: border-box;
+    }
+    body.style-pure .digits-main { filter: none; -webkit-filter: none; }
+
+    body.is-boost.style-platinum .digits-main {
+      filter:
+        drop-shadow(0 0 16px rgba(255, 255, 255, 0.56))
+        drop-shadow(0 0 42px rgba(230, 240, 255, 0.38));
+      -webkit-filter:
+        drop-shadow(0 0 16px rgba(255, 255, 255, 0.56))
+        drop-shadow(0 0 42px rgba(230, 240, 255, 0.38));
+    }
+    body.is-boost.style-pure .digits-main {
+      filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.36));
+      -webkit-filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.36));
+    }
+
+    /* Dynamic mirror horizon + reflection */
+    .mirror-stage {
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      transform: translate3d(-50%, 0, 0);
+      width: 112%;
+      margin-top: 0.065em;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.40s var(--ease-apple), transform 0.40s var(--ease-apple);
+    }
+
+    body.style-pure .mirror-stage,
+    body.is-empty .mirror-stage {
+      opacity: 0;
+      transform: translate3d(-50%, -8px, 0);
+    }
+
+    .horizon {
+      position: relative;
+      width: 100%;
+      height: 1.8px;
+      background: linear-gradient(90deg,
+        rgba(210, 224, 248, 0) 0%,
+        rgba(220, 232, 252, 0.38) 20%,
+        rgba(255, 255, 255, 0.92) 50%,
+        rgba(220, 232, 252, 0.38) 80%,
+        rgba(210, 224, 248, 0) 100%);
+      box-shadow: 0 0 14px rgba(215, 230, 255, 0.34);
+    }
+
+    .horizon::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 16%;
+      height: 5px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center,
+        rgba(255, 255, 255, 0.95) 0%,
+        rgba(220, 232, 255, 0.34) 45%,
+        rgba(0, 0, 0, 0) 78%);
+    }
+
+    .refl-clip {
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      height: 0.46em;
+      margin-top: 1px;
+      opacity: var(--refl-alpha);
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.34) 44%, rgba(0,0,0,0) 92%);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.34) 44%, rgba(0,0,0,0) 92%);
+      transition: opacity 0.36s var(--ease-apple);
+    }
+
+    body.is-boost .refl-clip { opacity: 0.34; }
+
+    .digits-refl {
+      transform: scaleY(-0.62);
+      transform-origin: center top;
+      color: #dbe6fb;
+      filter: blur(2.6px);
+      -webkit-filter: blur(2.6px);
+      margin-top: -0.02em;
+    }
+    .digits-refl .d { color: #dbe6fb; }
+
+    /* ---------- Ultra-Minimal Bottom Floating Dock (ONLY 2 buttons: 功能 + 输入) ---------- */
+    .dock {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+      z-index: 85;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(18, 20, 26, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.80);
+      transform: translate3d(-50%, 0, 0) scale(1);
+      opacity: 1;
+      visibility: visible;
+      will-change: transform, opacity;
+      transition:
+        opacity 0.32s var(--ease-apple),
+        transform 0.44s var(--ease-spring),
+        visibility 0s linear 0s;
+    }
+
+    body.hud-hidden .dock,
+    body.sheet-open .dock {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, 24px, 0) scale(0.92);
+      transition:
+        opacity 0.20s var(--ease-exit),
+        transform 0.24s var(--ease-exit),
+        visibility 0s linear 0.24s;
+    }
+
+    .dock-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 42px;
+      min-width: 98px;
+      padding: 0 20px;
+      border: none;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background-color 0.24s var(--ease-apple),
+        color 0.22s var(--ease-apple),
+        transform 0.26s var(--ease-spring);
+    }
+
+    .dock-btn:active {
+      transform: scale(0.92);
+      transition-duration: 0.08s;
+    }
+
+    .dock-fn {
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    body.menu-open .dock-fn {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+
+    .dock-input {
+      background: #ffffff;
+      color: #000000;
+      box-shadow: 0 2px 12px rgba(255, 255, 255, 0.20);
+    }
+
+    /* ---------- Compact Function Popover Card (Tap anywhere outside to dismiss!) ---------- */
+    .menu-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(0, 0, 0, 0.24);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.26s var(--ease-apple),
+        visibility 0s linear 0.26s;
+    }
+
+    body.menu-open .menu-mask {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        opacity 0.26s var(--ease-apple),
+        visibility 0s linear 0s;
+    }
+
+    .menu-pop {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 90px);
+      z-index: 80;
+      width: calc(100vw - 36px);
+      max-width: 344px;
+      padding: 16px;
+      border-radius: 24px;
+      background: #12141a;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.88);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transform-origin: center bottom;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, 14px, 0) scale(0.90);
+      will-change: transform, opacity;
+      transition:
+        opacity 0.20s var(--ease-exit),
+        transform 0.24s var(--ease-exit),
+        visibility 0s linear 0.24s;
+    }
+
+    body.menu-open .menu-pop {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(-50%, 0, 0) scale(1);
+      transition:
+        opacity 0.30s var(--ease-apple),
+        transform 0.42s var(--ease-spring),
+        visibility 0s linear 0s;
+    }
+
+    .m-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .m-label {
+      width: 34px;
+      flex-shrink: 0;
+      font-size: 12px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.50);
+    }
+
+    .seg {
+      flex: 1 1 0;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .seg-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 30px;
+      padding: 0 4px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background-color 0.24s var(--ease-apple),
+        color 0.20s var(--ease-apple),
+        transform 0.22s var(--ease-spring);
+    }
+
+    .seg-btn:active { transform: scale(0.92); transition-duration: 0.08s; }
+
+    .seg-btn.active {
+      background: #ffffff;
+      color: #000000;
+      font-weight: 700;
+    }
+
+    .m-actions {
+      display: flex;
+      gap: 8px;
+      padding-top: 2px;
+    }
+
+    .m-act {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 0;
+      min-height: 36px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background-color 0.22s var(--ease-apple),
+        transform 0.22s var(--ease-spring);
+    }
+
+    .m-act:active {
+      background: rgba(255, 255, 255, 0.22);
+      transform: scale(0.93);
+      transition-duration: 0.08s;
+    }
+
+    /* ---------- Restore Button (shown only when bars hidden) ---------- */
+    .restore-btn {
+      position: fixed;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+      left: 50%;
+      z-index: 60;
+      appearance: none;
+      -webkit-appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 120px;
+      min-height: 38px;
+      padding: 0 20px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.76);
+      background: rgba(20, 22, 28, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.72);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, 16px, 0) scale(0.88);
+      transition:
+        opacity 0.20s var(--ease-exit),
+        transform 0.24s var(--ease-exit),
+        visibility 0s linear 0.24s;
+    }
+
+    body.hud-hidden:not(.sheet-open) .restore-btn {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(-50%, 0, 0) scale(1);
+      transition:
+        opacity 0.36s var(--ease-apple) 0.14s,
+        transform 0.46s var(--ease-spring) 0.14s,
+        visibility 0s linear 0.14s;
+    }
+
+    .restore-btn:active {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+      transform: translate3d(-50%, 0, 0) scale(0.92);
+    }
+
+    /* ---------- Apple Obsidian Keypad Bottom-Sheet ---------- */
+    .sheet-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0, 0, 0, 0.12);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.30s var(--ease-apple),
+        visibility 0s linear 0.30s;
+    }
+
+    body.sheet-open .sheet-mask {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        opacity 0.30s var(--ease-apple),
+        visibility 0s linear 0s;
+    }
+
+    .sheet {
+      position: fixed;
+      left: 50%;
+      bottom: 0;
+      z-index: 100;
+      width: 100%;
+      max-width: 440px;
+      padding: 10px 18px calc(env(safe-area-inset-bottom, 0px) + 16px);
+      border-radius: 28px 28px 0 0;
+      background: #0f1015;
+      border-top: 1px solid rgba(255, 255, 255, 0.20);
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.90);
+      transform: translate3d(-50%, 104%, 0);
+      will-change: transform;
+      transition: transform 0.34s var(--ease-exit);
+    }
+
+    body.sheet-open .sheet {
+      transform: translate3d(-50%, 0, 0);
+      transition: transform 0.48s var(--ease-apple);
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.24);
+      margin: 0 auto 14px;
+    }
+
+    .dots-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      margin-bottom: 6px;
+    }
+
+    .dots-row.shake {
+      animation: iosShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
+    @keyframes iosShake {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      20% { transform: translate3d(-7px, 0, 0); }
+      40% { transform: translate3d(6px, 0, 0); }
+      60% { transform: translate3d(-4px, 0, 0); }
+      80% { transform: translate3d(3px, 0, 0); }
+    }
+
+    .p-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.16);
+      transform: scale(1);
+      transition:
+        background-color 0.24s var(--ease-apple),
+        transform 0.30s var(--ease-spring),
+        box-shadow 0.28s var(--ease-apple);
+    }
+
+    .p-dot.filled {
+      background: #ffffff;
+      transform: scale(1.18);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
+    }
+
+    .count-text {
+      text-align: center;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.46);
+      margin-bottom: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px 12px;
+      max-width: 304px;
+      margin: 0 auto 14px;
+    }
+
+    .key {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 50px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+      font-family: var(--font-display);
+      font-size: 25px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background-color 0.20s var(--ease-apple),
+        transform 0.22s var(--ease-spring);
+    }
+
+    .key:active {
+      background: rgba(255, 255, 255, 0.28);
+      transform: scale(0.91);
+      transition-duration: 0.08s;
+    }
+
+    .key.fn {
+      background: rgba(255, 255, 255, 0.03);
+      border-color: rgba(255, 255, 255, 0.06);
+      font-family: -apple-system, BlinkMacSystemFont, "OPPO Sans", "PingFang SC", sans-serif;
+      font-size: 14px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .key.fn:active {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+    }
+
+    .btn-done {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 100%;
+      max-width: 304px;
+      height: 46px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 999px;
+      background: #ffffff;
+      color: #000000;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 4px 18px rgba(255, 255, 255, 0.18);
+      transition: transform 0.24s var(--ease-spring), opacity 0.2s ease;
+    }
+
+    .btn-done:active { transform: scale(0.95); opacity: 0.88; }
+
+    /* Transient center toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      z-index: 120;
+      background: rgba(20, 22, 28, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      padding: 8px 18px;
+      border-radius: 999px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, -50%, 0) scale(0.88);
+      transition:
+        opacity 0.22s var(--ease-apple),
+        transform 0.30s var(--ease-spring),
+        visibility 0s linear 0.22s;
+    }
+
+    .toast.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translate3d(-50%, -50%, 0) scale(1);
+      transition:
+        opacity 0.22s var(--ease-apple),
+        transform 0.30s var(--ease-spring),
+        visibility 0s linear 0s;
+    }
+
+    @media (orientation: landscape) {
+      .dock { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+      .menu-pop { bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); }
+      .sheet {
+        bottom: 50%;
+        transform: translate3d(-50%, calc(50% + 110vh), 0);
+        border-radius: 26px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        padding: 12px 18px 14px;
+        max-width: 480px;
+      }
+      body.sheet-open .sheet { transform: translate3d(-50%, 50%, 0); }
+      .keypad { grid-template-columns: repeat(6, 1fr); max-width: none; gap: 8px; }
+      .key { height: 44px; font-size: 21px; }
+      .btn-done { max-width: none; height: 40px; }
+    }
+  </style>
+</head>
+<body class="style-platinum is-empty">
+  <!-- Notice ONLY shown when JavaScript is blocked (e.g. WeChat local .html static previewer) -->
+  <div class="nojs-banner">
+    <div class="nojs-title">微信直接预览本地文件不支持输入</div>
+    <div class="nojs-desc">微信会禁用本地 .html 文件的 JavaScript。若想在微信内直接点击使用（不跳浏览器），需要把此文件发布成 <strong>https://</strong> 网页链接后从微信打开；或临时点右上角「···」→「用浏览器打开」。</div>
+  </div>
+
+  <!-- Pure OLED display stage -->
+  <div class="stage" id="stage">
+    <div class="aura"></div>
+    <div class="canvas-wrap" id="canvasWrap">
+      <div class="hero" id="hero">
+        <div class="digits-row digits-main" id="digitsMain"></div>
+        <div class="mirror-stage" id="mirrorStage" aria-hidden="true">
+          <div class="horizon"></div>
+          <div class="refl-clip">
+            <div class="digits-row digits-refl" id="digitsRefl"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button class="empty-prompt" type="button" id="emptyPrompt">轻点输入数字</button>
+
+  <div class="toast" id="toast">亮度 100%</div>
+  <button class="restore-btn" type="button" id="btnRestore">显示按钮</button>
+
+  <!-- Minimal 2-button floating dock -->
+  <div class="dock" id="dock">
+    <button class="dock-btn dock-fn" type="button" id="btnMenu">功能</button>
+    <button class="dock-btn dock-input" type="button" id="btnOpenInput">✎ 输入</button>
+  </div>
+
+  <!-- Compact Function Popover (tap anywhere outside to close) -->
+  <div class="menu-mask" id="menuMask"></div>
+  <div class="menu-pop" id="menuPop" role="dialog" aria-label="功能设置">
+    <div class="m-row">
+      <span class="m-label">风格</span>
+      <div class="seg">
+        <button class="seg-btn active" type="button" data-style="platinum">铂金倒影</button>
+        <button class="seg-btn" type="button" data-style="pure">纯白极简</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">排版</span>
+      <div class="seg">
+        <button class="seg-btn active" type="button" data-group="1">自动分组</button>
+        <button class="seg-btn" type="button" data-group="0">无空连排</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">方向</span>
+      <div class="seg">
+        <button class="seg-btn" type="button" data-orient="portrait">竖屏</button>
+        <button class="seg-btn" type="button" data-orient="landscape">横屏</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">亮度</span>
+      <div class="seg">
+        <button class="seg-btn" type="button" data-b="25">25%</button>
+        <button class="seg-btn" type="button" data-b="50">50%</button>
+        <button class="seg-btn" type="button" data-b="75">75%</button>
+        <button class="seg-btn active" type="button" data-b="100">100%</button>
+        <button class="seg-btn" type="button" data-b="220">高亮</button>
+      </div>
+    </div>
+    <div class="m-actions">
+      <button class="m-act" type="button" id="btnHide">隐藏按钮</button>
+      <button class="m-act" type="button" id="btnFull">全屏显示</button>
+    </div>
+  </div>
+
+  <!-- Apple Obsidian Bottom-Sheet Keypad -->
+  <div class="sheet-mask" id="sheetMask"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-label="输入数字">
+    <div class="sheet-handle"></div>
+    <div class="dots-row" id="dotsRow"></div>
+    <div class="count-text" id="countText">0 / 11 位</div>
+    <div class="keypad" id="keypad">
+      <button class="key" type="button" data-k="1">1</button>
+      <button class="key" type="button" data-k="2">2</button>
+      <button class="key" type="button" data-k="3">3</button>
+      <button class="key" type="button" data-k="4">4</button>
+      <button class="key" type="button" data-k="5">5</button>
+      <button class="key" type="button" data-k="6">6</button>
+      <button class="key" type="button" data-k="7">7</button>
+      <button class="key" type="button" data-k="8">8</button>
+      <button class="key" type="button" data-k="9">9</button>
+      <button class="key fn" type="button" data-k="clear">清空</button>
+      <button class="key" type="button" data-k="0">0</button>
+      <button class="key fn" type="button" data-k="back" aria-label="退格">⌫</button>
+    </div>
+    <button class="btn-done" type="button" id="btnDone">完成显示</button>
+  </div>
+
+  <script>
+    (function () {
+      document.documentElement.classList.add('js-on');
+
+      var MAX_LEN = 11;
+      var STORE_KEY = 'findx9pro_clean_custom_v1';
+
+      var state = {
+        value: '',
+        orient: 'auto',      // 'auto' | 'portrait' | 'landscape'
+        style: 'platinum',   // 'platinum' | 'pure'
+        grouped: true,
+        brightness: 100
+      };
+
+      try {
+        var raw = localStorage.getItem(STORE_KEY);
+        if (raw) {
+          var p = JSON.parse(raw);
+          if (typeof p.value === 'string') state.value = p.value.replace(/\D/g, '').slice(0, MAX_LEN);
+          if (p.orient === 'portrait' || p.orient === 'landscape' || p.orient === 'auto') state.orient = p.orient;
+          if (p.style === 'pure' || p.style === 'platinum') state.style = p.style;
+          if (typeof p.grouped === 'boolean') state.grouped = p.grouped;
+          if (typeof p.brightness === 'number') state.brightness = Math.max(15, Math.min(220, p.brightness));
+        }
+      } catch (_) {}
+
+      try {
+        var qp = new URLSearchParams(location.search).get('n');
+        if (qp && /^\d{1,11}$/.test(qp)) state.value = qp;
+      } catch (_) {}
+
+      var hudHidden = false;
+      var menuOpen = false;
+      var sheetOpen = false;
+      var wakeLock = null;
+      var toastTimer = null;
+
+      var stage = document.getElementById('stage');
+      var canvasWrap = document.getElementById('canvasWrap');
+      var hero = document.getElementById('hero');
+      var digitsMain = document.getElementById('digitsMain');
+      var digitsRefl = document.getElementById('digitsRefl');
+      var emptyPrompt = document.getElementById('emptyPrompt');
+      var dotsRow = document.getElementById('dotsRow');
+      var countText = document.getElementById('countText');
+      var toast = document.getElementById('toast');
+
+      var btnMenu = document.getElementById('btnMenu');
+      var btnOpenInput = document.getElementById('btnOpenInput');
+      var btnHide = document.getElementById('btnHide');
+      var btnFull = document.getElementById('btnFull');
+      var btnRestore = document.getElementById('btnRestore');
+      var btnDone = document.getElementById('btnDone');
+      var menuMask = document.getElementById('menuMask');
+      var sheetMask = document.getElementById('sheetMask');
+      var sheet = document.getElementById('sheet');
+      var keypad = document.getElementById('keypad');
+
+      var styleBtns = document.querySelectorAll('[data-style]');
+      var groupBtns = document.querySelectorAll('[data-group]');
+      var orientBtns = document.querySelectorAll('[data-orient]');
+      var brightBtns = document.querySelectorAll('[data-b]');
+
+      var dotEls = [];
+      for (var i = 0; i < MAX_LEN; i++) {
+        var dot = document.createElement('span');
+        dot.className = 'p-dot';
+        dotsRow.appendChild(dot);
+        dotEls.push(dot);
+      }
+
+      function saveState() {
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {}
+      }
+
+      function haptic(ms) {
+        try { if (navigator.vibrate) navigator.vibrate(ms || 6); } catch (_) {}
+      }
+
+      function getViewport() {
+        return {
+          w: document.documentElement.clientWidth || window.innerWidth,
+          h: document.documentElement.clientHeight || window.innerHeight
+        };
+      }
+
+      function getEffectiveOrient() {
+        if (state.orient === 'portrait' || state.orient === 'landscape') return state.orient;
+        return state.value.length >= 5 ? 'landscape' : 'portrait';
+      }
+
+      function getGapIndices(len) {
+        if (len <= 4) return {};
+        if (len === 5) return { 2: true };
+        if (len === 6) return { 3: true };
+        if (len === 7) return { 3: true };
+        if (len === 8) return { 4: true };
+        if (len === 9) return { 3: true, 6: true };
+        if (len === 10) return { 3: true, 6: true };
+        return { 3: true, 7: true };
+      }
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove('show');
+        }, 760);
+      }
+
+      function syncEmptyState() {
+        document.body.classList.toggle('is-empty', state.value.length === 0);
+      }
+
+      function syncGapClasses(len) {
+        var gaps = getGapIndices(len);
+        var mList = digitsMain.querySelectorAll('.d:not(.exit)');
+        var rList = digitsRefl.querySelectorAll('.d:not(.exit)');
+        for (var i = 0; i < mList.length; i++) {
+          mList[i].classList.toggle('gap', !!gaps[i]);
+          if (rList[i]) rList[i].classList.toggle('gap', !!gaps[i]);
+        }
+      }
+
+      function renderDigits(val, animMode) {
+        var gaps = getGapIndices(val.length);
+        syncEmptyState();
+
+        if (animMode === 'append' && val.length > 0 && digitsMain.querySelectorAll('.d:not(.exit)').length === val.length - 1) {
+          var idx = val.length - 1;
+          var sm = document.createElement('span');
+          sm.className = 'd enter' + (gaps[idx] ? ' gap' : '');
+          sm.textContent = val[idx];
+          digitsMain.appendChild(sm);
+
+          var sr = document.createElement('span');
+          sr.className = 'd enter' + (gaps[idx] ? ' gap' : '');
+          sr.textContent = val[idx];
+          digitsRefl.appendChild(sr);
+
+          syncGapClasses(val.length);
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              sm.classList.remove('enter');
+              sr.classList.remove('enter');
+            });
+          });
+          fitHero();
+          return;
+        }
+
+        digitsMain.innerHTML = '';
+        digitsRefl.innerHTML = '';
+        for (var i = 0; i < val.length; i++) {
+          var dm = document.createElement('span');
+          dm.className = 'd' + (gaps[i] ? ' gap' : '');
+          dm.textContent = val[i];
+          digitsMain.appendChild(dm);
+
+          var dr = document.createElement('span');
+          dr.className = 'd' + (gaps[i] ? ' gap' : '');
+          dr.textContent = val[i];
+          digitsRefl.appendChild(dr);
+        }
+        fitHero();
+      }
+
+      function animateBackspace(newVal) {
+        syncEmptyState();
+        var mList = digitsMain.querySelectorAll('.d:not(.exit)');
+        var rList = digitsRefl.querySelectorAll('.d:not(.exit)');
+        if (!mList.length) { fitHero(); return; }
+        var lastM = mList[mList.length - 1];
+        var lastR = rList[rList.length - 1];
+        lastM.classList.add('exit');
+        if (lastR) lastR.classList.add('exit');
+        syncGapClasses(newVal.length);
+        setTimeout(function () {
+          if (lastM.parentNode) lastM.remove();
+          if (lastR && lastR.parentNode) lastR.remove();
+          fitHero();
+        }, 190);
+        fitHero();
+      }
+
+      function fitHero() {
+        var vp = getViewport();
+        var isPortrait = vp.h > vp.w;
+        var pref = getEffectiveOrient();
+        var shouldRotate = !sheetOpen && isPortrait && pref === 'landscape';
+
+        if (!state.value.length) {
+          canvasWrap.style.transform = 'translate3d(-50%, -50%, 0) rotate(0deg)';
+          hero.style.transform = 'scale(1)';
+          return;
+        }
+
+        var boxW, boxH, targetY = 0;
+        if (sheetOpen) {
+          var sheetH = sheet.offsetHeight || (isPortrait ? 360 : 240);
+          var availH = Math.max(100, vp.h - sheetH - 28);
+          boxW = vp.w - 36;
+          boxH = availH;
+          targetY = Math.round(-(sheetH / 2));
+        } else if (shouldRotate) {
+          var isWeChat = /MicroMessenger/i.test(navigator.userAgent || '');
+          var padY = hudHidden ? (isWeChat ? 136 : 118) : 148;
+          boxW = Math.max(200, vp.h - padY);
+          boxH = Math.max(160, vp.w - 64);
+          targetY = hudHidden ? (isWeChat ? 10 : -Math.round(vp.h * 0.036)) : -Math.round(vp.h * 0.032);
+        } else {
+          var padV = hudHidden ? 92 : 170;
+          boxW = Math.max(200, vp.w - (isPortrait ? 40 : 92));
+          boxH = Math.max(160, vp.h - padV);
+          targetY = hudHidden ? -Math.round(vp.h * 0.015) : -Math.round(vp.h * 0.025);
+        }
+
+        var refSize = 120;
+        digitsMain.style.fontSize = refSize + 'px';
+        digitsRefl.style.fontSize = refSize + 'px';
+
+        var measuredW = Math.max(60, digitsMain.scrollWidth);
+        var measuredH = Math.max(60, digitsMain.offsetHeight || refSize);
+        var heightFactor = state.style === 'platinum' ? 1.24 : 1.02;
+
+        var optScale = Math.min(boxW / measuredW, boxH / (measuredH * heightFactor));
+        var maxScale = state.value.length <= 2 ? 3.2 : (state.value.length <= 4 ? 2.6 : 2.4);
+        optScale = Math.max(0.24, Math.min(maxScale, optScale));
+
+        canvasWrap.style.transform =
+          'translate3d(-50%, calc(-50% + ' + targetY + 'px), 0) rotate(' + (shouldRotate ? 90 : 0) + 'deg)';
+        hero.style.transform = 'scale(' + optScale.toFixed(4) + ')';
+      }
+
+      function applyStyle() {
+        document.body.classList.toggle('style-platinum', state.style === 'platinum');
+        document.body.classList.toggle('style-pure', state.style === 'pure');
+        styleBtns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-style') === state.style);
+        });
+        fitHero();
+      }
+
+      function applyGroup() {
+        document.body.classList.toggle('compact', !state.grouped);
+        groupBtns.forEach(function (b) {
+          b.classList.toggle('active', (b.getAttribute('data-group') === '1') === state.grouped);
+        });
+        setTimeout(fitHero, 40);
+        setTimeout(fitHero, 420);
+      }
+
+      function applyOrient() {
+        var eff = getEffectiveOrient();
+        orientBtns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-orient') === eff);
+        });
+        fitHero();
+      }
+
+      function applyBrightness(val, toastOn) {
+        state.brightness = Math.max(15, Math.min(220, Math.round(val)));
+        var isBoost = state.brightness >= 165;
+        document.body.classList.toggle('is-boost', isBoost);
+
+        var root = document.documentElement.style;
+        if (isBoost) {
+          root.setProperty('--lum', '2.10');
+          root.setProperty('--boost-contrast', '1.22');
+          root.setProperty('--glow-alpha', '0.46');
+          root.setProperty('--refl-alpha', '0.32');
+        } else {
+          var lum = state.brightness / 100;
+          root.setProperty('--lum', lum.toFixed(2));
+          root.setProperty('--boost-contrast', '1');
+          root.setProperty('--glow-alpha', (0.24 * Math.min(1, lum + 0.15)).toFixed(2));
+          root.setProperty('--refl-alpha', '0.24');
+        }
+
+        brightBtns.forEach(function (b) {
+          var target = parseInt(b.getAttribute('data-b'), 10);
+          var matched = isBoost ? target === 220 : Math.abs(target - state.brightness) <= 10;
+          b.classList.toggle('active', matched);
+        });
+
+        saveState();
+        if (toastOn) showToast(isBoost ? '高亮模式' : ('亮度 ' + state.brightness + '%'));
+      }
+
+      function updateDots() {
+        var len = state.value.length;
+        for (var i = 0; i < MAX_LEN; i++) {
+          dotEls[i].classList.toggle('filled', i < len);
+        }
+        countText.textContent = len + ' / ' + MAX_LEN + ' 位';
+      }
+
+      function setMenuOpen(open) {
+        menuOpen = open;
+        document.body.classList.toggle('menu-open', open);
+      }
+
+      function openSheet() {
+        setMenuOpen(false);
+        sheetOpen = true;
+        hudHidden = false;
+        document.body.classList.remove('hud-hidden');
+        document.body.classList.add('sheet-open');
+        updateDots();
+        fitHero();
+        requestWakeLock();
+      }
+
+      function closeSheet() {
+        sheetOpen = false;
+        document.body.classList.remove('sheet-open');
+        updateDots();
+        applyOrient();
+        fitHero();
+      }
+
+      function pressKey(k) {
+        if (k === 'clear') {
+          haptic(10);
+          state.value = '';
+          saveState();
+          renderDigits('', 'instant');
+          updateDots();
+          return;
+        }
+        if (k === 'back') {
+          if (!state.value.length) return;
+          haptic(6);
+          state.value = state.value.slice(0, -1);
+          saveState();
+          animateBackspace(state.value);
+          updateDots();
+          return;
+        }
+        if (/^\d$/.test(k)) {
+          if (state.value.length >= MAX_LEN) {
+            haptic(18);
+            dotsRow.classList.remove('shake');
+            void dotsRow.offsetWidth;
+            dotsRow.classList.add('shake');
+            showToast('最多 11 位');
+            return;
+          }
+          haptic(5);
+          state.value += k;
+          saveState();
+          renderDigits(state.value, 'append');
+          updateDots();
+        }
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ('wakeLock' in navigator && !wakeLock) {
+            wakeLock = await navigator.wakeLock.request('screen');
+            wakeLock.addEventListener('release', function () { wakeLock = null; });
+          }
+        } catch (_) {}
+      }
+
+      // Wire Dock
+      btnMenu.addEventListener('click', function () {
+        haptic(6);
+        setMenuOpen(!menuOpen);
+      });
+
+      btnOpenInput.addEventListener('click', function () {
+        haptic(6);
+        openSheet();
+      });
+
+      emptyPrompt.addEventListener('click', function () {
+        haptic(6);
+        openSheet();
+      });
+
+      // Tap anywhere outside popover closes it immediately!
+      menuMask.addEventListener('click', function () {
+        setMenuOpen(false);
+      });
+
+      // Also close popover when clicking directly on the stage
+      stage.addEventListener('click', function () {
+        if (menuOpen) setMenuOpen(false);
+      });
+
+      // Wire Popover Controls
+      styleBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          haptic(6);
+          state.style = b.getAttribute('data-style');
+          saveState();
+          applyStyle();
+        });
+      });
+
+      groupBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          haptic(6);
+          state.grouped = (b.getAttribute('data-group') === '1');
+          saveState();
+          applyGroup();
+        });
+      });
+
+      orientBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          haptic(6);
+          state.orient = b.getAttribute('data-orient');
+          saveState();
+          applyOrient();
+        });
+      });
+
+      brightBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          haptic(5);
+          applyBrightness(parseInt(b.getAttribute('data-b'), 10), true);
+        });
+      });
+
+      btnHide.addEventListener('click', function () {
+        haptic(6);
+        setMenuOpen(false);
+        hudHidden = true;
+        document.body.classList.add('hud-hidden');
+        fitHero();
+        requestWakeLock();
+      });
+
+      btnRestore.addEventListener('click', function () {
+        haptic(6);
+        hudHidden = false;
+        document.body.classList.remove('hud-hidden');
+        fitHero();
+      });
+
+      btnFull.addEventListener('click', async function () {
+        haptic(6);
+        setMenuOpen(false);
+        try {
+          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            var el = document.documentElement;
+            if (el.requestFullscreen) await el.requestFullscreen();
+            else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+            btnFull.textContent = '退出全屏';
+            hudHidden = true;
+            document.body.classList.add('hud-hidden');
+            fitHero();
+          } else {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            btnFull.textContent = '全屏显示';
+          }
+        } catch (_) {
+          hudHidden = true;
+          document.body.classList.add('hud-hidden');
+          fitHero();
+        }
+        requestWakeLock();
+      });
+
+      // Wire Keypad Sheet
+      btnDone.addEventListener('click', function () {
+        haptic(8);
+        closeSheet();
+      });
+      sheetMask.addEventListener('click', closeSheet);
+
+      var backHoldTimer = null;
+      keypad.addEventListener('click', function (e) {
+        var btn = e.target.closest('.key');
+        if (!btn) return;
+        pressKey(btn.getAttribute('data-k'));
+      });
+      keypad.addEventListener('touchstart', function (e) {
+        var btn = e.target.closest('.key[data-k="back"]');
+        if (!btn) return;
+        backHoldTimer = setTimeout(function () {
+          pressKey('clear');
+          backHoldTimer = null;
+        }, 520);
+      }, { passive: true });
+      ['touchend', 'touchcancel', 'touchmove'].forEach(function (ev) {
+        keypad.addEventListener(ev, function () {
+          if (backHoldTimer) { clearTimeout(backHoldTimer); backHoldTimer = null; }
+        }, { passive: true });
+      });
+
+      // Swipe down on sheet header to close
+      var dsY = 0;
+      sheet.addEventListener('touchstart', function (e) {
+        if (!e.touches || e.touches.length !== 1) return;
+        dsY = e.touches[0].clientY;
+      }, { passive: true });
+      sheet.addEventListener('touchend', function (e) {
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        if (e.changedTouches[0].clientY - dsY > 70 && !e.target.closest('.keypad')) {
+          closeSheet();
+        }
+      }, { passive: true });
+
+      // Vertical swipe on empty stage adjusts brightness smoothly
+      var sy = 0, startB = 100, vActive = false;
+      stage.addEventListener('touchstart', function (e) {
+        if (sheetOpen || menuOpen || !e.touches || e.touches.length !== 1) return;
+        sy = e.touches[0].clientY;
+        startB = state.brightness;
+        vActive = false;
+      }, { passive: true });
+      stage.addEventListener('touchmove', function (e) {
+        if (sheetOpen || menuOpen || !e.touches || e.touches.length !== 1) return;
+        var dy = e.touches[0].clientY - sy;
+        if (!vActive && Math.abs(dy) > 14) vActive = true;
+        if (vActive) {
+          var vp = getViewport();
+          applyBrightness(startB + (-dy / Math.max(260, vp.h * 0.55)) * 185, true);
+        }
+      }, { passive: true });
+      stage.addEventListener('touchend', function () { vActive = false; }, { passive: true });
+
+      // Keyboard shortcut support
+      window.addEventListener('keydown', function (e) {
+        if (/^\d$/.test(e.key)) {
+          if (!sheetOpen) openSheet();
+          pressKey(e.key);
+        } else if (e.key === 'Backspace' && sheetOpen) {
+          pressKey('back');
+        } else if (e.key === 'Enter' || e.key === 'Escape') {
+          if (sheetOpen) closeSheet();
+          if (menuOpen) setMenuOpen(false);
+        }
+      });
+
+      window.addEventListener('resize', fitHero);
+      window.addEventListener('orientationchange', function () {
+        setTimeout(fitHero, 90);
+        setTimeout(fitHero, 320);
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          fitHero();
+          requestWakeLock();
+        }
+      });
+
+      // Boot cleanly
+      applyStyle();
+      applyGroup();
+      applyBrightness(state.brightness, false);
+      renderDigits(state.value, 'instant');
+      updateDots();
+      applyOrient();
+      fitHero();
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          document.body.classList.add('ready');
+        });
+      });
+      requestWakeLock();
+    })();
+  </script>
+</body>
+</html>
