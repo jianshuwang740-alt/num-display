@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>黑底白字 · 自由文字展示</title>
+  <style>
+    :root {
+      --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-spring: cubic-bezier(0.28, 1.24, 0.42, 1);
+      --ease-exit: cubic-bezier(0.38, 0, 0.72, 0.14);
+      --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "OPPO Sans", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+      --font-key: "Bahnschrift", "DIN Alternate", "SF Pro Display", "OPPO Sans", "Roboto", sans-serif;
+      --lum: 1;
+      --boost-contrast: 1;
+      --boost-sat: 1;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      color: #ffffff;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+      font-family: var(--font-ui);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .nojs-banner {
+      position: fixed;
+      inset: 0;
+      z-index: 999999;
+      background: #000000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 36px;
+      text-align: center;
+      gap: 14px;
+    }
+    html.js-on .nojs-banner { display: none; }
+    .nojs-title { font-size: 19px; font-weight: 600; color: #fff; }
+    .nojs-desc { font-size: 14px; line-height: 1.7; color: rgba(255,255,255,0.68); max-width: 310px; }
+
+    /* Full-bleed pure OLED canvas stage */
+    .stage {
+      position: fixed;
+      inset: 0;
+      background: #000000;
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    #displayCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      filter: brightness(var(--lum)) contrast(var(--boost-contrast)) saturate(var(--boost-sat));
+      -webkit-filter: brightness(var(--lum)) contrast(var(--boost-contrast)) saturate(var(--boost-sat));
+      transition: filter 0.34s var(--ease-apple);
+      pointer-events: none;
+    }
+
+    /* Empty-state prompt */
+    .empty-prompt {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate3d(-50%, -50%, 0);
+      z-index: 10;
+      appearance: none;
+      -webkit-appearance: none;
+      border: 1px dashed rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.03);
+      color: rgba(255, 255, 255, 0.48);
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      padding: 18px 34px;
+      border-radius: 999px;
+      cursor: pointer;
+      touch-action: manipulation;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.28s var(--ease-apple),
+        transform 0.38s var(--ease-spring),
+        visibility 0s linear 0.28s;
+    }
+    body.is-empty:not(.sheet-open) .empty-prompt {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.32s var(--ease-apple), transform 0.40s var(--ease-spring), visibility 0s linear 0s;
+    }
+    .empty-prompt:active { transform: translate3d(-50%, -50%, 0) scale(0.94); }
+
+    /* ---------- Bottom Floating Dock (功能 + 输入) ---------- */
+    .dock {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+      z-index: 85;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(18, 20, 26, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.84);
+      transform: translate3d(-50%, 0, 0) scale(1);
+      opacity: 1;
+      visibility: visible;
+      will-change: transform, opacity;
+      transition:
+        opacity 0.30s var(--ease-apple),
+        transform 0.42s var(--ease-spring),
+        visibility 0s linear 0s;
+    }
+    body.hud-hidden .dock,
+    body.sheet-open .dock {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, 24px, 0) scale(0.92);
+      transition:
+        opacity 0.20s var(--ease-exit),
+        transform 0.24s var(--ease-exit),
+        visibility 0s linear 0.24s;
+    }
+
+    .dock-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 42px;
+      min-width: 98px;
+      padding: 0 20px;
+      border: none;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition:
+        background-color 0.24s var(--ease-apple),
+        color 0.22s var(--ease-apple),
+        transform 0.26s var(--ease-spring);
+    }
+    .dock-btn:active { transform: scale(0.92); transition-duration: 0.08s; }
+    .dock-fn { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.92); }
+    body.menu-open .dock-fn { background: rgba(255, 255, 255, 0.22); color: #ffffff; }
+    .dock-input { background: #ffffff; color: #000000; box-shadow: 0 2px 12px rgba(255, 255, 255, 0.20); }
+
+    /* ---------- Compact Function Popover ---------- */
+    .menu-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(0, 0, 0, 0.26);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.26s var(--ease-apple), visibility 0s linear 0.26s;
+    }
+    body.menu-open .menu-mask {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.26s var(--ease-apple), visibility 0s linear 0s;
+    }
+
+    .menu-pop {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 90px);
+      z-index: 80;
+      width: calc(100vw - 28px);
+      max-width: 368px;
+      padding: 16px;
+      border-radius: 26px;
+      background: #12141a;
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.90);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      transform-origin: center bottom;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, 16px, 0) scale(0.90);
+      will-change: transform, opacity;
+      transition:
+        opacity 0.20s var(--ease-exit),
+        transform 0.24s var(--ease-exit),
+        visibility 0s linear 0.24s;
+    }
+    body.menu-open .menu-pop {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(-50%, 0, 0) scale(1);
+      transition: opacity 0.30s var(--ease-apple), transform 0.44s var(--ease-spring), visibility 0s linear 0s;
+    }
+
+    .m-row { display: flex; align-items: center; gap: 10px; }
+    .m-label { width: 32px; flex-shrink: 0; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.50); }
+    .seg {
+      flex: 1 1 0;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .seg-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 32px;
+      padding: 0 3px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.80);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.24s var(--ease-apple), color 0.20s var(--ease-apple), transform 0.22s var(--ease-spring);
+    }
+    .seg-btn:active { transform: scale(0.92); transition-duration: 0.08s; }
+    .seg-btn.active {
+      background: #ffffff;
+      color: #000000;
+      font-weight: 700;
+      box-shadow: 0 1px 8px rgba(255, 255, 255, 0.20);
+    }
+
+    .m-actions { display: flex; gap: 8px; padding-top: 2px; }
+    .m-act {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 0;
+      min-height: 36px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.22s var(--ease-apple), transform 0.22s var(--ease-spring);
+    }
+    .m-act:active { background: rgba(255, 255, 255, 0.22); transform: scale(0.93); transition-duration: 0.08s; }
+
+    /* ---------- Dedicated Restore Button ---------- */
+    .restore-btn {
+      position: fixed;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+      left: 50%;
+      z-index: 95;
+      appearance: none;
+      -webkit-appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 120px;
+      min-height: 38px;
+      padding: 0 20px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.78);
+      background: rgba(20, 22, 28, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.72);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, 16px, 0) scale(0.88);
+      transition: opacity 0.20s var(--ease-exit), transform 0.24s var(--ease-exit), visibility 0s linear 0.24s;
+    }
+    body.hud-hidden:not(.sheet-open) .restore-btn {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(-50%, 0, 0) scale(1);
+      transition: opacity 0.36s var(--ease-apple) 0.14s, transform 0.46s var(--ease-spring) 0.14s, visibility 0s linear 0.14s;
+    }
+    .restore-btn:active {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+      transform: translate3d(-50%, 0, 0) scale(0.92);
+    }
+
+    /* ---------- Dual-Mode Obsidian Input Sheet ---------- */
+    .sheet-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0, 0, 0, 0.16);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.28s var(--ease-apple), visibility 0s linear 0.28s;
+    }
+    body.sheet-open .sheet-mask {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.28s var(--ease-apple), visibility 0s linear 0s;
+    }
+
+    .sheet {
+      position: fixed;
+      left: 50%;
+      bottom: 0;
+      z-index: 100;
+      width: 100%;
+      max-width: 440px;
+      padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+      border-radius: 28px 28px 0 0;
+      background: #0f1015;
+      border-top: 1px solid rgba(255, 255, 255, 0.20);
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.90);
+      transform: translate3d(-50%, 104%, 0);
+      will-change: transform;
+      transition: transform 0.32s var(--ease-exit), bottom 0.24s var(--ease-apple);
+    }
+    body.sheet-open .sheet {
+      transform: translate3d(-50%, 0, 0);
+      transition: transform 0.46s var(--ease-apple), bottom 0.24s var(--ease-apple);
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.24);
+      margin: 0 auto 12px;
+    }
+
+    .mode-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 3px;
+      margin: 0 auto 12px;
+      max-width: 240px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mode-tab {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 1 1 0;
+      min-height: 30px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.68);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.22s var(--ease-apple), color 0.20s var(--ease-apple);
+    }
+    .mode-tab.active {
+      background: #ffffff;
+      color: #000000;
+      font-weight: 700;
+    }
+
+    .pane { display: none; }
+    .pane.active { display: block; }
+
+    /* Typing pane */
+    .text-box {
+      width: 100%;
+      min-height: 68px;
+      max-height: 92px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+      font-family: var(--font-ui);
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.38;
+      letter-spacing: 0.02em;
+      resize: none;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+      margin-bottom: 10px;
+    }
+    .text-box::placeholder { color: rgba(255, 255, 255, 0.34); font-weight: 400; font-size: 14px; }
+    .text-box:focus { border-color: rgba(255, 255, 255, 0.44); background: rgba(255, 255, 255, 0.09); }
+
+    .sym-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .sym-bar::-webkit-scrollbar { display: none; }
+    .sym-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: 0 0 auto;
+      min-width: 36px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.90);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .sym-btn:active { background: rgba(255, 255, 255, 0.24); transform: scale(0.92); }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.44);
+      margin-bottom: 12px;
+      padding: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Numeric keypad pane */
+    .dots-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      margin-bottom: 6px;
+    }
+    .dots-row.shake {
+      animation: iosShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+    @keyframes iosShake {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      20% { transform: translate3d(-7px, 0, 0); }
+      40% { transform: translate3d(6px, 0, 0); }
+      60% { transform: translate3d(-4px, 0, 0); }
+      80% { transform: translate3d(3px, 0, 0); }
+    }
+    .p-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.16);
+      transition: background-color 0.22s var(--ease-apple), transform 0.28s var(--ease-spring);
+    }
+    .p-dot.filled {
+      background: #ffffff;
+      transform: scale(1.18);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
+    }
+    .count-text {
+      text-align: center;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.46);
+      margin-bottom: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px 12px;
+      max-width: 304px;
+      margin: 0 auto 12px;
+    }
+    .key {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 48px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+      font-family: var(--font-key);
+      font-size: 24px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.20s var(--ease-apple), transform 0.22s var(--ease-spring);
+    }
+    .key:active { background: rgba(255, 255, 255, 0.28); transform: scale(0.91); transition-duration: 0.08s; }
+    .key.fn {
+      background: rgba(255, 255, 255, 0.03);
+      border-color: rgba(255, 255, 255, 0.06);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.78);
+    }
+    .key.fn:active { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
+
+    .btn-done {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 100%;
+      max-width: 320px;
+      height: 45px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 999px;
+      background: #ffffff;
+      color: #000000;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 4px 18px rgba(255, 255, 255, 0.18);
+      transition: transform 0.24s var(--ease-spring), opacity 0.2s ease;
+    }
+    .btn-done:active { transform: scale(0.95); opacity: 0.88; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      z-index: 120;
+      background: rgba(20, 22, 28, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      padding: 8px 18px;
+      border-radius: 999px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(-50%, -50%, 0) scale(0.88);
+      transition: opacity 0.22s var(--ease-apple), transform 0.30s var(--ease-spring), visibility 0s linear 0.22s;
+    }
+    .toast.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translate3d(-50%, -50%, 0) scale(1);
+      transition: opacity 0.22s var(--ease-apple), transform 0.30s var(--ease-spring), visibility 0s linear 0s;
+    }
+
+    @media (orientation: landscape) {
+      .dock { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+      .menu-pop { bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); }
+      .restore-btn { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+      .keypad { grid-template-columns: repeat(6, 1fr); max-width: none; gap: 8px; }
+      .key { height: 42px; font-size: 20px; }
+      .btn-done { max-width: none; height: 40px; }
+    }
+  </style>
+</head>
+<body class="is-empty">
+  <div class="nojs-banner">
+    <div class="nojs-title">需要启用 JavaScript 才能使用</div>
+    <div class="nojs-desc">请通过 https:// 链接在微信中打开，或用手机浏览器打开本页面。</div>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="displayCanvas"></canvas>
+  </div>
+
+  <button class="empty-prompt" type="button" id="emptyPrompt">轻点输入文字或数字</button>
+
+  <div class="toast" id="toast">亮度 100%</div>
+  <button class="restore-btn" type="button" id="btnRestore">显示按钮</button>
+
+  <div class="dock" id="dock">
+    <button class="dock-btn dock-fn" type="button" id="btnMenu">功能</button>
+    <button class="dock-btn dock-input" type="button" id="btnOpenInput">✎ 输入</button>
+  </div>
+
+  <div class="menu-mask" id="menuMask"></div>
+  <div class="menu-pop" id="menuPop" role="dialog" aria-label="功能设置">
+    <div class="m-row">
+      <span class="m-label">风格</span>
+      <div class="seg">
+        <button class="seg-btn active" type="button" data-style="platinum">铂金倒影</button>
+        <button class="seg-btn" type="button" data-style="pure">纯白极简</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">字体</span>
+      <div class="seg">
+        <button class="seg-btn active" type="button" data-font="din">窄体工业</button>
+        <button class="seg-btn" type="button" data-font="sans">现代黑体</button>
+        <button class="seg-btn" type="button" data-font="mono">科技等宽</button>
+        <button class="seg-btn" type="button" data-font="serif">雅致衬线</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">排版</span>
+      <div class="seg">
+        <button class="seg-btn active" type="button" data-group="1">自动分组</button>
+        <button class="seg-btn" type="button" data-group="0">无空连排</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">方向</span>
+      <div class="seg">
+        <button class="seg-btn" type="button" data-orient="portrait">竖屏</button>
+        <button class="seg-btn" type="button" data-orient="landscape">横屏</button>
+      </div>
+    </div>
+    <div class="m-row">
+      <span class="m-label">亮度</span>
+      <div class="seg">
+        <button class="seg-btn" type="button" data-b="25">25%</button>
+        <button class="seg-btn" type="button" data-b="50">50%</button>
+        <button class="seg-btn" type="button" data-b="75">75%</button>
+        <button class="seg-btn active" type="button" data-b="100">100%</button>
+        <button class="seg-btn" type="button" data-b="280">高亮</button>
+      </div>
+    </div>
+    <div class="m-actions">
+      <button class="m-act" type="button" id="btnHide">隐藏按钮</button>
+      <button class="m-act" type="button" id="btnFull">全屏显示</button>
+    </div>
+  </div>
+
+  <div class="sheet-mask" id="sheetMask"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-label="输入内容">
+    <div class="sheet-handle"></div>
+    <div class="mode-tabs">
+      <button class="mode-tab active" type="button" data-tab="text">自由打字</button>
+      <button class="mode-tab" type="button" data-tab="num">数字键盘</button>
+    </div>
+
+    <div class="pane active" id="paneText">
+      <textarea class="text-box" id="textInput" rows="2" maxlength="24" placeholder="输入大小写英文、数字、中文或符号…"></textarea>
+      <div class="sym-bar" id="symBar">
+        <button class="sym-btn" type="button" data-ins="-">-</button>
+        <button class="sym-btn" type="button" data-ins=".">.</button>
+        <button class="sym-btn" type="button" data-ins="·">·</button>
+        <button class="sym-btn" type="button" data-ins=":">:</button>
+        <button class="sym-btn" type="button" data-ins="/">/</button>
+        <button class="sym-btn" type="button" data-ins="#">#</button>
+        <button class="sym-btn" type="button" data-ins=" ">空格</button>
+        <button class="sym-btn" type="button" data-ins="&#10;">换行</button>
+        <button class="sym-btn" type="button" id="btnTextClear">清空</button>
+      </div>
+      <div class="meta-row">
+        <span>支持 A-Z / a-z 大小写与中英混排</span>
+        <span id="textCount">0 / 24</span>
+      </div>
+    </div>
+
+    <div class="pane" id="paneNum">
+      <div class="dots-row" id="dotsRow"></div>
+      <div class="count-text" id="countText">0 / 11 位</div>
+      <div class="keypad" id="keypad">
+        <button class="key" type="button" data-k="1">1</button>
+        <button class="key" type="button" data-k="2">2</button>
+        <button class="key" type="button" data-k="3">3</button>
+        <button class="key" type="button" data-k="4">4</button>
+        <button class="key" type="button" data-k="5">5</button>
+        <button class="key" type="button" data-k="6">6</button>
+        <button class="key" type="button" data-k="7">7</button>
+        <button class="key" type="button" data-k="8">8</button>
+        <button class="key" type="button" data-k="9">9</button>
+        <button class="key fn" type="button" data-k="clear">清空</button>
+        <button class="key" type="button" data-k="0">0</button>
+        <button class="key fn" type="button" data-k="back" aria-label="退格">⌫</button>
+      </div>
+    </div>
+
+    <button class="btn-done" type="button" id="btnDone">完成显示</button>
+  </div>
+
+  <script>
+    (function () {
+      document.documentElement.classList.add('js-on');
+
+      var ATLAS_META = {"capH":220,"cellH":330,"reflH":112,"capTop":36,"baseline":256,"padX":18,"padY":18,"chars":{"0":{"x":4,"y":4,"ry":4,"w":119,"gw":83.0,"adv":104.58},"1":{"x":127,"y":4,"ry":4,"w":89,"gw":53.5,"adv":67.64},"2":{"x":220,"y":4,"ry":4,"w":120,"gw":84.0,"adv":100.84},"3":{"x":344,"y":4,"ry":4,"w":120,"gw":84.0,"adv":100.02},"4":{"x":468,"y":4,"ry":4,"w":132,"gw":96.0,"adv":108.73},"5":{"x":604,"y":4,"ry":4,"w":117,"gw":81.0,"adv":102.5},"6":{"x":725,"y":4,"ry":4,"w":119,"gw":83.0,"adv":97.11},"7":{"x":848,"y":4,"ry":4,"w":118,"gw":82.0,"adv":95.86},"8":{"x":970,"y":4,"ry":4,"w":119,"gw":83.5,"adv":103.33},"9":{"x":1093,"y":4,"ry":4,"w":119,"gw":83.0,"adv":97.11},"A":{"x":1216,"y":4,"ry":4,"w":143,"gw":107.0,"adv":111.22},"B":{"x":1363,"y":4,"ry":4,"w":123,"gw":87.0,"adv":105.41},"C":{"x":4,"y":338,"ry":120,"w":122,"gw":86.0,"adv":104.99},"D":{"x":130,"y":338,"ry":120,"w":123,"gw":87.0,"adv":108.73},"E":{"x":257,"y":338,"ry":120,"w":115,"gw":79.5,"adv":95.03},"F":{"x":376,"y":338,"ry":120,"w":115,"gw":79.5,"adv":92.55},"G":{"x":495,"y":338,"ry":120,"w":125,"gw":89.5,"adv":111.22},"H":{"x":624,"y":338,"ry":120,"w":121,"gw":85.5,"adv":106.66},"I":{"x":749,"y":338,"ry":120,"w":66,"gw":30.5,"adv":47.31},"J":{"x":819,"y":338,"ry":120,"w":115,"gw":79.0,"adv":89.22},"K":{"x":938,"y":338,"ry":120,"w":135,"gw":99.0,"adv":107.48},"L":{"x":1077,"y":338,"ry":120,"w":113,"gw":77.0,"adv":92.55},"M":{"x":1194,"y":338,"ry":120,"w":154,"gw":118.0,"adv":139.44},"N":{"x":1352,"y":338,"ry":120,"w":127,"gw":91.0,"adv":112.05},"O":{"x":4,"y":672,"ry":236,"w":127,"gw":91.5,"adv":113.29},"P":{"x":135,"y":672,"ry":236,"w":125,"gw":89.0,"adv":109.97},"Q":{"x":264,"y":672,"ry":236,"w":144,"gw":108.5,"adv":114.95},"R":{"x":412,"y":672,"ry":236,"w":131,"gw":95.0,"adv":113.71},"S":{"x":547,"y":672,"ry":236,"w":125,"gw":89.0,"adv":108.31},"T":{"x":676,"y":672,"ry":236,"w":126,"gw":90.0,"adv":86.73},"U":{"x":806,"y":672,"ry":236,"w":122,"gw":86.0,"adv":103.33},"V":{"x":932,"y":672,"ry":236,"w":135,"gw":99.0,"adv":98.35},"W":{"x":1071,"y":672,"ry":236,"w":178,"gw":142.5,"adv":141.51},"X":{"x":1253,"y":672,"ry":236,"w":137,"gw":101.5,"adv":98.35},"Y":{"x":1394,"y":672,"ry":236,"w":132,"gw":96.5,"adv":88.39},"Z":{"x":4,"y":1006,"ry":352,"w":113,"gw":77.5,"adv":91.3},"a":{"x":121,"y":1006,"ry":352,"w":116,"gw":80.5,"adv":102.5},"b":{"x":241,"y":1006,"ry":352,"w":116,"gw":80.0,"adv":101.26},"c":{"x":361,"y":1006,"ry":352,"w":117,"gw":81.0,"adv":94.62},"d":{"x":482,"y":1006,"ry":352,"w":116,"gw":80.0,"adv":101.26},"e":{"x":602,"y":1006,"ry":352,"w":116,"gw":80.0,"adv":98.35},"f":{"x":722,"y":1006,"ry":352,"w":98,"gw":62.0,"adv":63.91},"g":{"x":824,"y":1006,"ry":352,"w":116,"gw":80.0,"adv":101.26},"h":{"x":944,"y":1006,"ry":352,"w":117,"gw":81.0,"adv":104.99},"i":{"x":1065,"y":1006,"ry":352,"w":66,"gw":30.5,"adv":49.8},"j":{"x":1135,"y":1006,"ry":352,"w":78,"gw":42.5,"adv":52.29},"k":{"x":1217,"y":1006,"ry":352,"w":130,"gw":94.0,"adv":101.26},"l":{"x":1351,"y":1006,"ry":352,"w":78,"gw":42.5,"adv":58.1},"m":{"x":4,"y":1340,"ry":468,"w":169,"gw":133.5,"adv":157.7},"n":{"x":177,"y":1340,"ry":468,"w":117,"gw":81.0,"adv":104.99},"o":{"x":298,"y":1340,"ry":468,"w":113,"gw":77.0,"adv":95.45},"p":{"x":415,"y":1340,"ry":468,"w":116,"gw":80.0,"adv":101.26},"q":{"x":535,"y":1340,"ry":468,"w":116,"gw":80.0,"adv":101.26},"r":{"x":655,"y":1340,"ry":468,"w":97,"gw":61.5,"adv":78.44},"s":{"x":756,"y":1340,"ry":468,"w":116,"gw":80.5,"adv":90.47},"t":{"x":876,"y":1340,"ry":468,"w":94,"gw":58.0,"adv":65.98},"u":{"x":974,"y":1340,"ry":468,"w":114,"gw":78.5,"adv":102.5},"v":{"x":1092,"y":1340,"ry":468,"w":127,"gw":91.0,"adv":97.52},"w":{"x":1223,"y":1340,"ry":468,"w":169,"gw":133.5,"adv":142.76},"x":{"x":1396,"y":1340,"ry":468,"w":130,"gw":94.5,"adv":98.77},"y":{"x":4,"y":1674,"ry":584,"w":126,"gw":90.0,"adv":94.62},"z":{"x":134,"y":1674,"ry":584,"w":110,"gw":74.5,"adv":88.81},"-":{"x":248,"y":1674,"ry":584,"w":102,"gw":66.0,"adv":90.05},".":{"x":354,"y":1674,"ry":584,"w":66,"gw":30.5,"adv":42.33},":":{"x":424,"y":1674,"ry":584,"w":66,"gw":30.5,"adv":42.33},"/":{"x":494,"y":1674,"ry":584,"w":103,"gw":67.0,"adv":67.64},"·":{"x":601,"y":1674,"ry":584,"w":66,"gw":30.5,"adv":42.33},"#":{"x":671,"y":1674,"ry":584,"w":134,"gw":98.0,"adv":117.44},"_":{"x":809,"y":1674,"ry":584,"w":118,"gw":82.0,"adv":81.34},"!":{"x":931,"y":1674,"ry":584,"w":66,"gw":30.5,"adv":49.8},"?":{"x":1001,"y":1674,"ry":584,"w":117,"gw":81.0,"adv":90.05},"+":{"x":1122,"y":1674,"ry":584,"w":109,"gw":73.5,"adv":82.58},"&":{"x":1235,"y":1674,"ry":584,"w":156,"gw":120.5,"adv":125.74},"@":{"x":1395,"y":1674,"ry":584,"w":189,"gw":153.5,"adv":175.13},"(":{"x":4,"y":2008,"ry":700,"w":86,"gw":50.0,"adv":56.85},")":{"x":94,"y":2008,"ry":700,"w":86,"gw":50.0,"adv":56.85}}};
+      var SPRITE_PREFIX = './sprites/';
+      var CHAR_MAP = ATLAS_META.chars;
+      var CAP_H = ATLAS_META.capH;
+      var CELL_H = ATLAS_META.cellH;
+      var REFL_H = ATLAS_META.reflH;
+      var CAP_TOP = ATLAS_META.capTop;
+      var BASELINE_Y = ATLAS_META.baseline;
+      var PAD_X = ATLAS_META.padX;
+      var REFL_GAP = 14;
+      var KERN = 14;
+      var GROUP_EXTRA = 34;
+      var SPACE_W = 56;
+      var MAX_NUM = 11;
+      var MAX_TEXT = 24;
+      var STORE_KEY = 'findx9pro_text_display_v1';
+
+      var FONT_STACKS = {
+        din: '"Bahnschrift", "DIN Alternate", "OPPO Sans", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif',
+        sans: '"OPPO Sans", "HarmonyOS Sans SC", "PingFang SC", "SF Pro Display", "Microsoft YaHei", "Helvetica Neue", sans-serif',
+        mono: '"JetBrains Mono", "Cascadia Mono", "SF Mono", "Consolas", "Courier New", "OPPO Sans", "Microsoft YaHei", monospace',
+        serif: '"Songti SC", "STSong", "Noto Serif SC", "Georgia", "Times New Roman", "SimSun", serif'
+      };
+
+      var state = {
+        value: '',
+        orient: 'auto',      // 'auto' | 'portrait' | 'landscape'
+        style: 'platinum',   // 'platinum' | 'pure'
+        font: 'din',         // 'din' | 'sans' | 'mono' | 'serif'
+        grouped: true,
+        brightness: 100,
+        tab: 'text'
+      };
+
+      try {
+        var raw = localStorage.getItem(STORE_KEY);
+        if (raw) {
+          var p = JSON.parse(raw);
+          if (typeof p.value === 'string') state.value = p.value.slice(0, MAX_TEXT);
+          if (p.orient === 'portrait' || p.orient === 'landscape' || p.orient === 'auto') state.orient = p.orient;
+          if (p.style === 'pure' || p.style === 'platinum') state.style = p.style;
+          if (FONT_STACKS[p.font]) state.font = p.font;
+          if (typeof p.grouped === 'boolean') state.grouped = p.grouped;
+          if (typeof p.brightness === 'number') state.brightness = Math.max(15, Math.min(280, p.brightness));
+          if (p.tab === 'text' || p.tab === 'num') state.tab = p.tab;
+        }
+      } catch (_) {}
+
+      try {
+        var sp = new URLSearchParams(location.search);
+        var qt = sp.get('t');
+        if (qt !== null) state.value = qt.replace(/\r/g, '').slice(0, MAX_TEXT);
+        var qn = sp.get('n');
+        if (qn !== null) state.value = qn.slice(0, MAX_TEXT);
+        var qs = sp.get('style');
+        if (qs === 'pure' || qs === 'platinum') state.style = qs;
+        var qf = sp.get('font');
+        if (qf && FONT_STACKS[qf]) state.font = qf;
+        var qg = sp.get('group');
+        if (qg === '0' || qg === '1') state.grouped = (qg === '1');
+        var qo = sp.get('orient');
+        if (qo === 'portrait' || qo === 'landscape') state.orient = qo;
+        if (sp.get('hide') === '1') document.body.classList.add('hud-hidden');
+      } catch (_) {}
+
+      // Load 3 compact atlas WebPs (100% browser-cached, parallel)
+      var atlasPlat = new Image();
+      var atlasPure = new Image();
+      var atlasRefl = new Image();
+      var atlasLoaded = { p: false, u: false, r: false };
+
+      atlasPlat.onload = function () { atlasLoaded.p = true; scheduleRender(); };
+      atlasPure.onload = function () { atlasLoaded.u = true; scheduleRender(); };
+      atlasRefl.onload = function () { atlasLoaded.r = true; scheduleRender(); };
+      atlasPlat.src = SPRITE_PREFIX + 'atlas_plat.webp';
+      atlasPure.src = SPRITE_PREFIX + 'atlas_pure.webp';
+      atlasRefl.src = SPRITE_PREFIX + 'atlas_refl.webp';
+
+      // Build brushed metallic micro-texture pattern for Canvas live text engine
+      var brushCanvas = document.createElement('canvas');
+      brushCanvas.width = 96;
+      brushCanvas.height = 64;
+      (function () {
+        var bctx = brushCanvas.getContext('2d');
+        for (var y = 0; y < 64; y++) {
+          var v = 246 + Math.round((Math.sin(y * 1.7) * 0.5 + (Math.random() - 0.5)) * 10);
+          v = Math.max(225, Math.min(255, v));
+          bctx.fillStyle = 'rgba(' + v + ',' + v + ',' + Math.min(255, v + 3) + ',0.11)';
+          bctx.fillRect(0, y, 96, 1);
+        }
+      })();
+
+      // Offscreen canvases for zero-seam live reflection & compositing
+      var lineMainCan = document.createElement('canvas');
+      var lineMainCtx = lineMainCan.getContext('2d');
+      var lineReflCan = document.createElement('canvas');
+      var lineReflCtx = lineReflCan.getContext('2d');
+
+      var canvas = document.getElementById('displayCanvas');
+      var ctx = canvas.getContext('2d');
+      var stage = document.getElementById('stage');
+      var emptyPrompt = document.getElementById('emptyPrompt');
+      var toast = document.getElementById('toast');
+      var btnMenu = document.getElementById('btnMenu');
+      var btnOpenInput = document.getElementById('btnOpenInput');
+      var btnHide = document.getElementById('btnHide');
+      var btnFull = document.getElementById('btnFull');
+      var btnRestore = document.getElementById('btnRestore');
+      var btnDone = document.getElementById('btnDone');
+      var menuMask = document.getElementById('menuMask');
+      var sheetMask = document.getElementById('sheetMask');
+      var sheet = document.getElementById('sheet');
+      var textInput = document.getElementById('textInput');
+      var textCount = document.getElementById('textCount');
+      var symBar = document.getElementById('symBar');
+      var btnTextClear = document.getElementById('btnTextClear');
+      var dotsRow = document.getElementById('dotsRow');
+      var countText = document.getElementById('countText');
+      var keypad = document.getElementById('keypad');
+      var paneText = document.getElementById('paneText');
+      var paneNum = document.getElementById('paneNum');
+
+      var modeTabs = document.querySelectorAll('.mode-tab');
+      var styleBtns = document.querySelectorAll('[data-style]');
+      var fontBtns = document.querySelectorAll('[data-font]');
+      var groupBtns = document.querySelectorAll('[data-group]');
+      var orientBtns = document.querySelectorAll('[data-orient]');
+      var brightBtns = document.querySelectorAll('[data-b]');
+
+      var dotEls = [];
+      for (var i = 0; i < MAX_NUM; i++) {
+        var d = document.createElement('span');
+        d.className = 'p-dot';
+        dotsRow.appendChild(d);
+        dotEls.push(d);
+      }
+
+      var hudHidden = document.body.classList.contains('hud-hidden');
+      var menuOpen = false;
+      var sheetOpen = false;
+      var wakeLock = null;
+      var toastTimer = null;
+      var rafId = 0;
+
+      // Smooth animated transform state (Apple 120Hz glide!)
+      var anim = { curRot: 0, curScale: 1, curX: 0, curY: 0, tgtRot: 0, tgtScale: 1, tgtX: 0, tgtY: 0, init: false };
+
+      function saveState() {
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {}
+      }
+
+      function haptic(ms) {
+        try { if (navigator.vibrate) navigator.vibrate(ms || 6); } catch (_) {}
+      }
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 820);
+      }
+
+      function getViewport() {
+        var vv = window.visualViewport;
+        return {
+          w: (vv && !sheetOpen) ? vv.width : (document.documentElement.clientWidth || window.innerWidth),
+          h: (vv && !sheetOpen) ? vv.height : (document.documentElement.clientHeight || window.innerHeight)
+        };
+      }
+
+      function getEffectiveOrient() {
+        if (state.orient === 'portrait' || state.orient === 'landscape') return state.orient;
+        var flat = state.value.replace(/\n/g, '');
+        return flat.length >= 5 ? 'landscape' : 'portrait';
+      }
+
+      function getGapIndices(len) {
+        if (len <= 4) return {};
+        if (len === 5) return { 2: true };
+        if (len === 6) return { 3: true };
+        if (len === 7) return { 3: true };
+        if (len === 8) return { 4: true };
+        if (len === 9) return { 3: true, 6: true };
+        if (len === 10) return { 3: true, 6: true };
+        return { 3: true, 7: true };
+      }
+
+      function getLines(val) {
+        if (!val) return [];
+        var rawLines = val.replace(/\r/g, '').split('\n').filter(function (s) { return s.length > 0; });
+        if (!rawLines.length) return [];
+        if (rawLines.length >= 2) return rawLines.slice(0, 2);
+        var single = rawLines[0];
+        // Smart auto-wrap for long non-numeric text (> 13 chars)
+        if (!/^\d+$/.test(single) && single.length > 13) {
+          var mid = Math.ceil(single.length / 2);
+          var spIdx = single.lastIndexOf(' ', mid + 2);
+          var cut = (spIdx > 3 && spIdx < single.length - 2) ? spIdx : mid;
+          return [single.slice(0, cut).trim(), single.slice(cut).trim()];
+        }
+        return [single];
+      }
+
+      function isSpriteGlyph(ch) {
+        return state.font === 'din' && !!CHAR_MAP[ch] && atlasLoaded.p && atlasLoaded.u && atlasLoaded.r;
+      }
+
+      function buildCanvasFont(px) {
+        var w = state.font === 'serif' ? '700' : (state.font === 'mono' ? '700' : '800');
+        return w + ' ' + Math.round(px) + 'px ' + (FONT_STACKS[state.font] || FONT_STACKS.sans);
+      }
+
+      function measureLineLayout(line, applyGrouping) {
+        var isPureDigits = applyGrouping && /^\d{1,11}$/.test(line);
+        var gaps = isPureDigits ? getGapIndices(line.length) : {};
+        var glyphs = [];
+        var cursor = 0;
+        var hasDesc = false;
+
+        lineMainCtx.font = buildCanvasFont(CAP_H * 1.04);
+
+        for (var i = 0; i < line.length; i++) {
+          var ch = line[i];
+          if (i > 0) {
+            cursor += (state.font === 'mono' ? 10 : KERN);
+            if (isPureDigits && gaps[i]) cursor += GROUP_EXTRA;
+          }
+          if (ch === ' ') {
+            cursor += SPACE_W;
+            continue;
+          }
+          if (isSpriteGlyph(ch)) {
+            var gm = CHAR_MAP[ch];
+            if ('gjpqy(),_'.indexOf(ch) >= 0) hasDesc = true;
+            glyphs.push({ type: 'sprite', ch: ch, x: cursor, gw: gm.gw, gm: gm });
+            cursor += gm.gw;
+          } else {
+            var fpx = state.font === 'din' ? CAP_H * 1.02 : CAP_H * 1.00;
+            lineMainCtx.font = buildCanvasFont(fpx);
+            var mw = Math.max(24, lineMainCtx.measureText(ch).width);
+            // Slightly condense ASCII in DIN mode for unified industrial silhouette
+            var condense = (state.font === 'din' && ch.charCodeAt(0) < 128) ? 0.84 : 1.0;
+            var drawW = mw * condense;
+            if ('gjpqy(),_'.indexOf(ch) >= 0) hasDesc = true;
+            glyphs.push({ type: 'text', ch: ch, x: cursor, gw: drawW, fpx: fpx, condense: condense });
+            cursor += drawW;
+          }
+        }
+        return { width: Math.max(60, cursor), glyphs: glyphs, hasDesc: hasDesc };
+      }
+
+      function drawSingleLineToBuffer(layout, isPure, isBoost) {
+        var padL = 60, padR = 60, padT = 56, padB = 84;
+        var bw = Math.ceil(layout.width + padL + padR);
+        var bh = Math.ceil(CAP_H + padT + padB);
+        var baseY = padT + CAP_H;
+
+        lineMainCan.width = bw;
+        lineMainCan.height = bh;
+        lineMainCtx.clearRect(0, 0, bw, bh);
+
+        var hasLiveText = layout.glyphs.some(function (g) { return g.type === 'text'; });
+        var brushPat = (hasLiveText && !isPure) ? lineMainCtx.createPattern(brushCanvas, 'repeat') : null;
+
+        // Pass 1: Draw glyphs (tight crisp glow for live text; sprites already carry pre-baked glow!)
+        for (var i = 0; i < layout.glyphs.length; i++) {
+          var g = layout.glyphs[i];
+          if (g.type === 'sprite') {
+            var atlasImg = isPure ? atlasPure : atlasPlat;
+            var m = g.gm;
+            lineMainCtx.drawImage(
+              atlasImg,
+              m.x, m.y, m.w, CELL_H,
+              padL + g.x - PAD_X, baseY - BASELINE_Y, m.w, CELL_H
+            );
+          } else {
+            lineMainCtx.save();
+            lineMainCtx.font = buildCanvasFont(g.fpx);
+            lineMainCtx.textBaseline = 'alphabetic';
+            lineMainCtx.textAlign = 'left';
+            lineMainCtx.translate(padL + g.x, baseY);
+            if (g.condense !== 1.0) lineMainCtx.scale(g.condense, 1.0);
+
+            if (isPure) {
+              lineMainCtx.fillStyle = '#ffffff';
+              lineMainCtx.fillText(g.ch, 0, 0);
+            } else {
+              // Subtle cold-white halo (matched to platinum sprites)
+              lineMainCtx.shadowColor = isBoost ? 'rgba(255,255,255,0.62)' : 'rgba(225,238,255,0.44)';
+              lineMainCtx.shadowBlur = isBoost ? 22 : 14;
+              var grad = lineMainCtx.createLinearGradient(0, -CAP_H, 0, 0);
+              grad.addColorStop(0.00, '#ffffff');
+              grad.addColorStop(0.32, '#ffffff');
+              grad.addColorStop(0.50, '#f4f8ff');
+              grad.addColorStop(0.72, '#e2e9f6');
+              grad.addColorStop(1.00, '#cdd6e7');
+              lineMainCtx.fillStyle = grad;
+              lineMainCtx.fillText(g.ch, 0, 0);
+
+              // Crisp brushed metallic overlay & bevel edge
+              lineMainCtx.shadowBlur = 0;
+              if (brushPat) {
+                lineMainCtx.globalCompositeOperation = 'source-atop';
+                lineMainCtx.fillStyle = brushPat;
+                lineMainCtx.fillText(g.ch, 0, 0);
+                lineMainCtx.globalCompositeOperation = 'source-over';
+              }
+              lineMainCtx.lineWidth = 1.6;
+              lineMainCtx.strokeStyle = 'rgba(255,255,255,0.34)';
+              lineMainCtx.strokeText(g.ch, 0, 0);
+            }
+            lineMainCtx.restore();
+          }
+        }
+
+        // Build reflection buffer (only for platinum style)
+        var rbh = REFL_H;
+        if (!isPure) {
+          lineReflCan.width = bw;
+          lineReflCan.height = rbh;
+          lineReflCtx.clearRect(0, 0, bw, rbh);
+
+          // Pre-baked sprites drawn directly; live text flipped on-canvas with destination-in fade!
+          var tempLive = false;
+          for (var j = 0; j < layout.glyphs.length; j++) {
+            var rg = layout.glyphs[j];
+            if (rg.type === 'sprite') {
+              var rm = rg.gm;
+              lineReflCtx.drawImage(
+                atlasRefl,
+                rm.x, rm.ry, rm.w, REFL_H,
+                padL + rg.x - PAD_X, 0, rm.w, REFL_H
+              );
+            } else {
+              tempLive = true;
+            }
+          }
+
+          if (tempLive) {
+            var liveRefl = document.createElement('canvas');
+            liveRefl.width = bw;
+            liveRefl.height = rbh;
+            var lrc = liveRefl.getContext('2d');
+            for (var k = 0; k < layout.glyphs.length; k++) {
+              var lg = layout.glyphs[k];
+              if (lg.type !== 'text') continue;
+              lrc.save();
+              lrc.font = buildCanvasFont(lg.fpx);
+              lrc.textBaseline = 'alphabetic';
+              lrc.textAlign = 'left';
+              lrc.translate(padL + lg.x, 0);
+              lrc.scale(lg.condense, -0.50);
+              var rgd = lrc.createLinearGradient(0, -CAP_H, 0, 0);
+              rgd.addColorStop(0.0, 'rgba(220,234,255,0.44)');
+              rgd.addColorStop(0.4, 'rgba(205,220,245,0.22)');
+              rgd.addColorStop(1.0, 'rgba(180,200,235,0.0)');
+              lrc.fillStyle = rgd;
+              lrc.fillText(lg.ch, 0, 0);
+              lrc.restore();
+            }
+            // Smooth alpha fade along glass depth
+            lrc.globalCompositeOperation = 'destination-in';
+            var mask = lrc.createLinearGradient(0, 0, 0, rbh);
+            mask.addColorStop(0.00, 'rgba(255,255,255,0.86)');
+            mask.addColorStop(0.32, 'rgba(255,255,255,0.48)');
+            mask.addColorStop(0.68, 'rgba(255,255,255,0.12)');
+            mask.addColorStop(1.00, 'rgba(255,255,255,0.00)');
+            lrc.fillStyle = mask;
+            lrc.fillRect(0, 0, bw, rbh);
+            lineReflCtx.drawImage(liveRefl, 0, 0);
+          }
+        }
+
+        return { padL: padL, padT: padT, bw: bw, bh: bh, baseY: baseY, rbh: rbh };
+      }
+
+      function drawHorizonBeam(targetCtx, centerX, y, beamW, isBoost) {
+        targetCtx.save();
+        var grad = targetCtx.createLinearGradient(centerX - beamW / 2, y, centerX + beamW / 2, y);
+        grad.addColorStop(0.00, 'rgba(205,222,248,0)');
+        grad.addColorStop(0.18, 'rgba(218,232,252,0.34)');
+        grad.addColorStop(0.46, 'rgba(244,249,255,0.92)');
+        grad.addColorStop(0.50, 'rgba(255,255,255,1.00)');
+        grad.addColorStop(0.54, 'rgba(244,249,255,0.92)');
+        grad.addColorStop(0.82, 'rgba(218,232,252,0.34)');
+        grad.addColorStop(1.00, 'rgba(205,222,248,0)');
+
+        targetCtx.fillStyle = grad;
+        targetCtx.shadowColor = isBoost ? 'rgba(255,255,255,0.82)' : 'rgba(218,234,255,0.58)';
+        targetCtx.shadowBlur = isBoost ? 20 : 12;
+        targetCtx.fillRect(centerX - beamW / 2, y - 1.4, beamW, 2.8);
+
+        // Crisp center star flare
+        var rad = targetCtx.createRadialGradient(centerX, y, 0, centerX, y, beamW * 0.08);
+        rad.addColorStop(0.0, 'rgba(255,255,255,0.92)');
+        rad.addColorStop(0.4, 'rgba(220,236,255,0.34)');
+        rad.addColorStop(1.0, 'rgba(0,0,0,0)');
+        targetCtx.shadowBlur = 0;
+        targetCtx.fillStyle = rad;
+        targetCtx.fillRect(centerX - beamW * 0.08, y - 6, beamW * 0.16, 12);
+        targetCtx.restore();
+      }
+
+      function computeTargetAndMetrics() {
+        var vp = getViewport();
+        var isPortrait = vp.h > vp.w;
+        var lines = getLines(state.value);
+        if (!lines.length) return null;
+
+        var eff = getEffectiveOrient();
+        var shouldRotate = !sheetOpen && isPortrait && eff === 'landscape';
+        var isPure = state.style === 'pure';
+        var isPlat = !isPure;
+
+        var layouts = lines.map(function (ln) {
+          return measureLineLayout(ln, state.grouped && lines.length === 1);
+        });
+        var maxLineW = 0;
+        var anyDesc = false;
+        for (var i = 0; i < layouts.length; i++) {
+          if (layouts[i].width > maxLineW) maxLineW = layouts[i].width;
+          if (layouts[i].hasDesc) anyDesc = true;
+        }
+        var lineGap = Math.round(CAP_H * 0.34);
+        var mainBlockH = layouts.length * CAP_H + (layouts.length - 1) * lineGap;
+        var descExtra = anyDesc ? 60 : 0;
+        var totalH = isPlat ? (mainBlockH + descExtra + REFL_GAP + REFL_H) : (mainBlockH + descExtra);
+
+        var boxW, boxH, centerY;
+        var topSafe, bottomSafe, availH;
+
+        if (sheetOpen) {
+          var sh = sheet.offsetHeight || (isPortrait ? 340 : 220);
+          topSafe = isPortrait ? 28 : 16;
+          availH = Math.max(96, vp.h - sh - topSafe - 16);
+          boxW = vp.w * 0.88;
+          boxH = availH * 0.84;
+          centerY = topSafe + availH / 2;
+        } else if (shouldRotate) {
+          topSafe = hudHidden ? 30 : 36;
+          bottomSafe = hudHidden ? 86 : 104;
+          availH = Math.max(240, vp.h - topSafe - bottomSafe);
+          var lenFrac = hudHidden ? 0.82 : 0.75;
+          boxW = Math.min(availH * 0.94, vp.h * lenFrac);
+          boxH = vp.w * (isPlat ? 0.74 : 0.50);
+          centerY = topSafe + availH / 2;
+        } else if (isPortrait) {
+          topSafe = hudHidden ? 30 : 36;
+          bottomSafe = hudHidden ? 86 : 104;
+          availH = Math.max(220, vp.h - topSafe - bottomSafe);
+          boxW = vp.w * (hudHidden ? 0.88 : 0.84);
+          boxH = availH * 0.74;
+          centerY = topSafe + availH / 2;
+        } else {
+          topSafe = 24;
+          bottomSafe = hudHidden ? 74 : 92;
+          availH = Math.max(180, vp.h - topSafe - bottomSafe);
+          boxW = vp.w * (hudHidden ? 0.88 : 0.82);
+          boxH = availH * (isPlat ? 0.82 : 0.68);
+          centerY = topSafe + availH / 2;
+        }
+
+        var capLimit = shouldRotate ? (vp.w * 0.50) : (isPortrait ? vp.w * 0.76 : vp.h * 0.58);
+        var optScale = Math.max(0.14, Math.min(boxW / maxLineW, boxH / totalH, capLimit / CAP_H));
+        var opticalShift = isPlat ? ((REFL_GAP + REFL_H) * 0.19) : 0;
+
+        return {
+          vp: vp,
+          layouts: layouts,
+          maxLineW: maxLineW,
+          mainBlockH: mainBlockH,
+          lineGap: lineGap,
+          descExtra: descExtra,
+          totalH: totalH,
+          isPure: isPure,
+          shouldRotate: shouldRotate,
+          tgtRot: shouldRotate ? Math.PI / 2 : 0,
+          tgtScale: optScale,
+          tgtX: vp.w / 2,
+          tgtY: centerY,
+          opticalShift: opticalShift
+        };
+      }
+
+      function renderFrame() {
+        rafId = 0;
+        var vp = getViewport();
+        var dpr = Math.min(window.devicePixelRatio || 1, 3);
+        var pw = Math.max(1, Math.round(vp.w * dpr));
+        var ph = Math.max(1, Math.round(vp.h * dpr));
+        if (canvas.width !== pw || canvas.height !== ph) {
+          canvas.width = pw;
+          canvas.height = ph;
+        }
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, vp.w, vp.h);
+
+        document.body.classList.toggle('is-empty', state.value.trim().length === 0);
+
+        var m = computeTargetAndMetrics();
+        if (!m) return;
+
+        if (!anim.init) {
+          anim.curRot = anim.tgtRot = m.tgtRot;
+          anim.curScale = anim.tgtScale = m.tgtScale;
+          anim.curX = anim.tgtX = m.tgtX;
+          anim.curY = anim.tgtY = m.tgtY;
+          anim.init = true;
+        } else {
+          anim.tgtRot = m.tgtRot;
+          anim.tgtScale = m.tgtScale;
+          anim.tgtX = m.tgtX;
+          anim.tgtY = m.tgtY;
+        }
+
+        var lerp = 0.24;
+        var dr = anim.tgtRot - anim.curRot;
+        var ds = anim.tgtScale - anim.curScale;
+        var dx = anim.tgtX - anim.curX;
+        var dy = anim.tgtY - anim.curY;
+        var moving = (Math.abs(dr) > 0.001 || Math.abs(ds) > 0.001 || Math.abs(dx) > 0.3 || Math.abs(dy) > 0.3);
+        if (moving) {
+          anim.curRot += dr * lerp;
+          anim.curScale += ds * lerp;
+          anim.curX += dx * lerp;
+          anim.curY += dy * lerp;
+        } else {
+          anim.curRot = anim.tgtRot;
+          anim.curScale = anim.tgtScale;
+          anim.curX = anim.tgtX;
+          anim.curY = anim.tgtY;
+        }
+
+        var isBoost = state.brightness >= 180;
+
+        // Subtle pure-OLED ambient aura behind digits (platinum only)
+        if (!m.isPure) {
+          ctx.save();
+          ctx.translate(anim.curX, anim.curY);
+          ctx.rotate(anim.curRot);
+          var ar = Math.max(120, m.maxLineW * anim.curScale * 0.62);
+          var ah = Math.max(90, m.totalH * anim.curScale * 0.72);
+          ctx.scale(1, ah / ar);
+          var aura = ctx.createRadialGradient(0, 0, 0, 0, 0, ar);
+          aura.addColorStop(0.0, 'rgba(198,216,246,0.085)');
+          aura.addColorStop(0.45, 'rgba(162,184,222,0.032)');
+          aura.addColorStop(1.0, 'rgba(0,0,0,0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(0, 0, ar, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Draw oriented content centered strictly around screen safe corridor
+        ctx.save();
+        ctx.translate(anim.curX, anim.curY);
+        ctx.rotate(anim.curRot);
+        ctx.scale(anim.curScale, anim.curScale);
+        ctx.translate(0, m.opticalShift);
+
+        var startTop = -m.totalH / 2;
+        var bottomBase = startTop + m.mainBlockH;
+
+        for (var i = 0; i < m.layouts.length; i++) {
+          var lay = m.layouts[i];
+          var isLast = (i === m.layouts.length - 1);
+          var lineYTop = startTop + i * (CAP_H + m.lineGap);
+          var buf = drawSingleLineToBuffer(lay, m.isPure, isBoost);
+
+          // Draw reflection ONLY underneath the bottom line
+          if (!m.isPure && isLast) {
+            var reflY = lineYTop + CAP_H + m.descExtra + REFL_GAP;
+            ctx.drawImage(lineReflCan, -lay.width / 2 - buf.padL, reflY);
+          }
+
+          // Draw main line
+          ctx.drawImage(lineMainCan, -lay.width / 2 - buf.padL, lineYTop - buf.padT);
+
+          // Draw horizon beam right underneath bottom line
+          if (!m.isPure && isLast) {
+            var beamY = lineYTop + CAP_H + m.descExtra + REFL_GAP - 1;
+            drawHorizonBeam(ctx, 0, beamY, m.maxLineW * 1.12, isBoost);
+          }
+        }
+
+        ctx.restore();
+
+        if (moving) {
+          rafId = requestAnimationFrame(renderFrame);
+        }
+      }
+
+      function scheduleRender() {
+        if (!rafId) rafId = requestAnimationFrame(renderFrame);
+      }
+
+      function syncInputs() {
+        textInput.value = state.value;
+        textCount.textContent = state.value.length + ' / ' + MAX_TEXT;
+        var numOnly = state.value.replace(/\D/g, '');
+        var isPureNum = /^\d*$/.test(state.value);
+        for (var i = 0; i < MAX_NUM; i++) {
+          dotEls[i].classList.toggle('filled', isPureNum && i < numOnly.length);
+        }
+        countText.textContent = (isPureNum ? numOnly.length : state.value.length) + ' / ' + MAX_NUM + ' 位';
+      }
+
+      function setTab(tab) {
+        state.tab = tab;
+        saveState();
+        modeTabs.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        });
+        paneText.classList.toggle('active', tab === 'text');
+        paneNum.classList.toggle('active', tab === 'num');
+        syncInputs();
+        if (tab === 'text' && sheetOpen) {
+          setTimeout(function () { try { textInput.focus(); } catch (_) {} }, 120);
+        } else {
+          try { textInput.blur(); } catch (_) {}
+        }
+      }
+
+      function applyStyle() {
+        styleBtns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-style') === state.style);
+        });
+        scheduleRender();
+      }
+
+      function applyFont() {
+        fontBtns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-font') === state.font);
+        });
+        scheduleRender();
+      }
+
+      function applyGroup() {
+        groupBtns.forEach(function (b) {
+          b.classList.toggle('active', (b.getAttribute('data-group') === '1') === state.grouped);
+        });
+        scheduleRender();
+      }
+
+      function applyOrient() {
+        var eff = getEffectiveOrient();
+        orientBtns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-orient') === eff);
+        });
+        scheduleRender();
+      }
+
+      function applyBrightness(val, toastOn) {
+        state.brightness = Math.max(15, Math.min(280, Math.round(val)));
+        var isBoost = state.brightness >= 180;
+        var root = document.documentElement.style;
+        if (isBoost) {
+          root.setProperty('--lum', '2.80');
+          root.setProperty('--boost-contrast', '1.28');
+          root.setProperty('--boost-sat', '0.10');
+        } else {
+          root.setProperty('--lum', (state.brightness / 100).toFixed(2));
+          root.setProperty('--boost-contrast', '1');
+          root.setProperty('--boost-sat', '1');
+        }
+        brightBtns.forEach(function (b) {
+          var target = parseInt(b.getAttribute('data-b'), 10);
+          b.classList.toggle('active', isBoost ? target === 280 : Math.abs(target - state.brightness) <= 10);
+        });
+        saveState();
+        scheduleRender();
+        if (toastOn) showToast(isBoost ? '高亮模式' : ('亮度 ' + state.brightness + '%'));
+      }
+
+      function setMenuOpen(open) {
+        menuOpen = open;
+        document.body.classList.toggle('menu-open', open);
+      }
+
+      function openSheet() {
+        setMenuOpen(false);
+        sheetOpen = true;
+        hudHidden = false;
+        document.body.classList.remove('hud-hidden');
+        document.body.classList.add('sheet-open');
+        setTab(state.tab);
+        scheduleRender();
+        requestWakeLock();
+      }
+
+      function closeSheet() {
+        try { textInput.blur(); } catch (_) {}
+        sheetOpen = false;
+        sheet.style.bottom = '0px';
+        document.body.classList.remove('sheet-open');
+        applyOrient();
+        scheduleRender();
+      }
+
+      function insertAtCursor(str) {
+        var el = textInput;
+        var s = el.selectionStart || el.value.length;
+        var e = el.selectionEnd || el.value.length;
+        var next = (el.value.slice(0, s) + str + el.value.slice(e)).slice(0, MAX_TEXT);
+        // Keep max 2 lines
+        var lines = next.split('\n');
+        if (lines.length > 2) next = lines.slice(0, 2).join('\n');
+        state.value = next;
+        saveState();
+        syncInputs();
+        var pos = Math.min(next.length, s + str.length);
+        try { el.setSelectionRange(pos, pos); el.focus(); } catch (_) {}
+        scheduleRender();
+      }
+
+      function pressNumKey(k) {
+        if (k === 'clear') {
+          haptic(10);
+          state.value = '';
+          saveState();
+          syncInputs();
+          scheduleRender();
+          return;
+        }
+        if (k === 'back') {
+          if (!state.value.length) return;
+          haptic(6);
+          state.value = state.value.slice(0, -1);
+          saveState();
+          syncInputs();
+          scheduleRender();
+          return;
+        }
+        if (/^\d$/.test(k)) {
+          if (!/^\d*$/.test(state.value)) state.value = '';
+          if (state.value.length >= MAX_NUM) {
+            haptic(18);
+            dotsRow.classList.remove('shake');
+            void dotsRow.offsetWidth;
+            dotsRow.classList.add('shake');
+            showToast('纯数字最多 11 位');
+            return;
+          }
+          haptic(5);
+          state.value += k;
+          saveState();
+          syncInputs();
+          scheduleRender();
+        }
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ('wakeLock' in navigator && !wakeLock) {
+            wakeLock = await navigator.wakeLock.request('screen');
+            wakeLock.addEventListener('release', function () { wakeLock = null; });
+          }
+        } catch (_) {}
+      }
+
+      // Events
+      btnMenu.addEventListener('click', function () { haptic(6); setMenuOpen(!menuOpen); });
+      btnOpenInput.addEventListener('click', function () { haptic(6); openSheet(); });
+      emptyPrompt.addEventListener('click', function () { haptic(6); openSheet(); });
+      menuMask.addEventListener('click', function () { setMenuOpen(false); });
+      stage.addEventListener('click', function () { if (menuOpen) setMenuOpen(false); });
+      btnDone.addEventListener('click', function () { haptic(8); closeSheet(); });
+      sheetMask.addEventListener('click', closeSheet);
+
+      modeTabs.forEach(function (b) {
+        b.addEventListener('click', function () {
+          haptic(5);
+          setTab(b.getAttribute('data-tab'));
+        });
+      });
+
+      textInput.addEventListener('input', function () {
+        var val = textInput.value.replace(/\r/g, '');
+        var lines = val.split('\n');
+        if (lines.length > 2) val = lines.slice(0, 2).join('\n');
+        if (val.length > MAX_TEXT) val = val.slice(0, MAX_TEXT);
+        if (val !== textInput.value) textInput.value = val;
+        state.value = val;
+        saveState();
+        textCount.textContent = val.length + ' / ' + MAX_TEXT;
+        scheduleRender();
+      });
+
+      symBar.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-ins]');
+        if (!btn) return;
+        haptic(5);
+        insertAtCursor(btn.getAttribute('data-ins'));
+      });
+
+      btnTextClear.addEventListener('click', function () {
+        haptic(8);
+        state.value = '';
+        saveState();
+        syncInputs();
+        try { textInput.focus(); } catch (_) {}
+        scheduleRender();
+      });
+
+      // Keypad
+      var backHoldTimer = null;
+      keypad.addEventListener('click', function (e) {
+        var btn = e.target.closest('.key');
+        if (!btn) return;
+        pressNumKey(btn.getAttribute('data-k'));
+      });
+      keypad.addEventListener('touchstart', function (e) {
+        var btn = e.target.closest('.key[data-k="back"]');
+        if (!btn) return;
+        backHoldTimer = setTimeout(function () { pressNumKey('clear'); backHoldTimer = null; }, 520);
+      }, { passive: true });
+      ['touchend', 'touchcancel', 'touchmove'].forEach(function (ev) {
+        keypad.addEventListener(ev, function () {
+          if (backHoldTimer) { clearTimeout(backHoldTimer); backHoldTimer = null; }
+        }, { passive: true });
+      });
+
+      // Popover controls
+      styleBtns.forEach(function (b) {
+        b.addEventListener('click', function () { haptic(6); state.style = b.getAttribute('data-style'); saveState(); applyStyle(); });
+      });
+      fontBtns.forEach(function (b) {
+        b.addEventListener('click', function () { haptic(6); state.font = b.getAttribute('data-font'); saveState(); applyFont(); });
+      });
+      groupBtns.forEach(function (b) {
+        b.addEventListener('click', function () { haptic(6); state.grouped = (b.getAttribute('data-group') === '1'); saveState(); applyGroup(); });
+      });
+      orientBtns.forEach(function (b) {
+        b.addEventListener('click', function () { haptic(6); state.orient = b.getAttribute('data-orient'); saveState(); applyOrient(); });
+      });
+      brightBtns.forEach(function (b) {
+        b.addEventListener('click', function () { haptic(5); applyBrightness(parseInt(b.getAttribute('data-b'), 10), true); });
+      });
+
+      btnHide.addEventListener('click', function () {
+        haptic(6);
+        setMenuOpen(false);
+        hudHidden = true;
+        document.body.classList.add('hud-hidden');
+        scheduleRender();
+        requestWakeLock();
+      });
+      btnRestore.addEventListener('click', function () {
+        haptic(6);
+        hudHidden = false;
+        document.body.classList.remove('hud-hidden');
+        scheduleRender();
+      });
+      btnFull.addEventListener('click', async function () {
+        haptic(6);
+        setMenuOpen(false);
+        try {
+          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            var el = document.documentElement;
+            if (el.requestFullscreen) await el.requestFullscreen();
+            else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+            else throw new Error('no-fs');
+            btnFull.textContent = '退出全屏';
+          } else {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            btnFull.textContent = '全屏显示';
+          }
+        } catch (_) {
+          showToast('已最大化显示');
+        }
+        hudHidden = true;
+        document.body.classList.add('hud-hidden');
+        scheduleRender();
+        requestWakeLock();
+      });
+
+      // VisualViewport adjustment so mobile soft keyboard never covers typing sheet
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', function () {
+          if (!sheetOpen) { sheet.style.bottom = '0px'; scheduleRender(); return; }
+          var kb = Math.max(0, (window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop));
+          sheet.style.bottom = kb + 'px';
+          scheduleRender();
+        });
+      }
+
+      // Vertical swipe on stage adjusts brightness
+      var sy = 0, startB = 100, vActive = false;
+      stage.addEventListener('touchstart', function (e) {
+        if (sheetOpen || menuOpen || !e.touches || e.touches.length !== 1) return;
+        sy = e.touches[0].clientY; startB = state.brightness; vActive = false;
+      }, { passive: true });
+      stage.addEventListener('touchmove', function (e) {
+        if (sheetOpen || menuOpen || !e.touches || e.touches.length !== 1) return;
+        var dy = e.touches[0].clientY - sy;
+        if (!vActive && Math.abs(dy) > 14) vActive = true;
+        if (vActive) applyBrightness(startB + (-dy / Math.max(260, getViewport().h * 0.55)) * 220, true);
+      }, { passive: true });
+      stage.addEventListener('touchend', function () { vActive = false; }, { passive: true });
+
+      window.addEventListener('resize', scheduleRender);
+      window.addEventListener('orientationchange', function () {
+        setTimeout(scheduleRender, 90);
+        setTimeout(scheduleRender, 320);
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          scheduleRender();
+          requestWakeLock();
+        }
+      });
+
+      // Boot
+      applyStyle();
+      applyFont();
+      applyGroup();
+      applyBrightness(state.brightness, false);
+      syncInputs();
+      applyOrient();
+      scheduleRender();
+      requestWakeLock();
+    })();
+  </script>
+</body>
+</html>
